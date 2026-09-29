@@ -4,6 +4,12 @@
 
 > **Status:** Working proof of concept. A local Node.js server orchestrates a single target project ("Drop") through a VS Code bridge, deterministic Git/file tools, and an AI-assisted patch-approval workflow. Enterprise integrations (GitHub, Jira, Databricks, cloud, CI/CD, monitoring) are designed as a plugin architecture but are **not yet functionally connected** — see [Section 20](#20-current-poc-status) for the full status matrix.
 
+## Current Architecture Status
+
+For the latest evidence-based description of TOM's implemented capabilities, current architecture, limitations, and immediate development priorities, see [docs/TOM_CURRENT_ARCHITECTURE.md](docs/TOM_CURRENT_ARCHITECTURE.md).
+
+The root README remains the broader TOM product/project document, including product vision, architecture diagrams, execution flows, setup information, historical context, and roadmap. The current-architecture document tracks what is demonstrably implemented today and what should be built next.
+
 ---
 
 ## Table of Contents
