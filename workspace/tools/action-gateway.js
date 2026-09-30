@@ -20,17 +20,20 @@ function configuredWebPort() {
 }
 
 const runtimeGateway = createRuntimeGateway({
-  root: require("../agent").DROP_ROOT,
+  root: require("../agent").getWorkspaceRoot(),
   services: { web: { cwd: "web", host: "localhost", port: configuredWebPort(), healthPath: "/" } }
 });
 
-const VSCODE_PROJECT_ID = "drop";
+const { DEFAULT_PROJECT_ID } = require("../plugins/runtime/project-registry");
+
+// Single configured workspace project; the id is the stable registry key.
+const VSCODE_PROJECT_ID = DEFAULT_PROJECT_ID;
 
 const STATIC_TOOLS = {
-  "git.status": { name: "git.status", description: "Get the status of the authorized Drop repository", capability: "repository.status", riskLevel: "read", handler: gitTool.status },
-  "git.branch": { name: "git.branch", description: "List branches in the authorized Drop repository", capability: "repository.branch", riskLevel: "read", handler: gitTool.branch },
-  "git.log": { name: "git.log", description: "Get commit history of the authorized Drop repository", capability: "repository.log", riskLevel: "read", handler: gitTool.log },
-  "git.diff": { name: "git.diff", description: "Show file differences in the authorized Drop repository", capability: "repository.diff", riskLevel: "read", handler: gitTool.diff },
+  "git.status": { name: "git.status", description: "Get the status of the authorized workspace repository", capability: "repository.status", riskLevel: "read", handler: gitTool.status },
+  "git.branch": { name: "git.branch", description: "List branches in the authorized workspace repository", capability: "repository.branch", riskLevel: "read", handler: gitTool.branch },
+  "git.log": { name: "git.log", description: "Get commit history of the authorized workspace repository", capability: "repository.log", riskLevel: "read", handler: gitTool.log },
+  "git.diff": { name: "git.diff", description: "Show file differences in the authorized workspace repository", capability: "repository.diff", riskLevel: "read", handler: gitTool.diff },
 
 };
 

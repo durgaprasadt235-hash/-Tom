@@ -4,6 +4,9 @@ const crypto = require("crypto");
 
 const HOST = "127.0.0.1";
 const PORT = 3001;
+// Stable id of TOM's single configured workspace project (see
+// plugins/runtime/project-registry.js). The id is not a filesystem path: the
+// TOM server resolves it to the configured workspace root on its own.
 const PROJECT_ID = "drop";
 let sessionId = null;
 let timer = null;

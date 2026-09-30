@@ -185,7 +185,7 @@ Major components (all found in `workspace/`):
 - **NVIDIA AI routing** (`nvidia-router.js`) — tries a fixed ordered list of hosted models, falling back on failure; strips chain-of-thought via `chat_template_kwargs.thinking:false`.
 - **VS Code bridge** (`vscode-bridge.js` + local extension) — a challenge/nonce handshake, then a 3-second heartbeat that reports workspace folders, active file, diagnostics, and recent file-save events. **No file contents are ever sent by the extension.**
 - **Action Gateway** (`action-gateway.js`) — the single registry of callable tools, each tagged with a `riskLevel` (`read` or `approved_write`); anything else is rejected.
-- **Project authorization / security boundary** (`agent.js`) — a single hardcoded authorized project root; every path is resolved and checked before any I/O.
+- **Project authorization / security boundary** (`agent.js` + `workspace-root.js`) — a single configured authorized workspace root; every path is resolved and checked before any I/O.
 - **Project context builder** (`context-builder.js`) — aggregates workspace tree, diagnostics, Git status/diff, and selected files into one `tom-context-v1` payload.
 - **File read** (`agent.readProjectFile`) — enforced size limit (1 MB) and path validation.
 - **Diagnostics** — sourced from the VS Code bridge heartbeat (lint/compile errors and warnings).
@@ -243,7 +243,7 @@ What's AI vs. deterministic:
 
 Protections that exist in the code today (`agent.js`, `vscode-bridge.js`, `edit-approval-store.js`, `patch-validator.js`, `git-tool.js`):
 
-- **Authorized project root** — a single hardcoded project directory; the client cannot redirect Tom elsewhere.
+- **Authorized project root** — one configured workspace directory; the client cannot redirect Tom elsewhere. See [Workspace root configuration](#workspace-root-configuration).
 - **Path traversal prevention** — every path is resolved with `path.resolve()` and checked to stay under the authorized root.
 - **Blocked files/directories** — `.git`, `.env*`, `node_modules`, `.vercel`, `.next`, `dist`, `build`, `coverage`, and similar are blocked by name at every path segment.
 - **Blocked extensions** — `.pem`, `.key`, `.p12`, `.pfx` are rejected outright.
@@ -261,6 +261,28 @@ Protections that exist in the code today (`agent.js`, `vscode-bridge.js`, `edit-
 - **No file contents leave the editor** unless explicitly requested through the read tools — the VS Code bridge heartbeat only ever reports paths, diagnostics, and event metadata.
 
 Known gaps (not yet implemented — see [Section 21](#21-current-limitations)): no authentication on the HTTP API, no rate limiting, in-memory (non-persistent) approval store, no persistent audit log.
+
+### Workspace root configuration
+
+Tom authorizes exactly **one** workspace root per process. It is resolved once, at startup, by `workspace/tools/workspace-root.js`, using an explicit and deterministic precedence:
+
+| Order | Source | Notes |
+| --- | --- | --- |
+| 1 | `TOM_WORKSPACE_ROOT` | Preferred, portable setting — point it at any project directory |
+| 2 | `TOM_PROJECT_ROOT` | Accepted alias |
+| 3 | `TOM_WORKSPACE` | Accepted alias |
+| 4 | `/Users/tdurg/Projects/Drop` | Intentionally retained legacy default so existing checkouts keep working unchanged |
+
+The resolved value is validated before any tool runs: it must exist, it must be a directory, and it must have a canonical (`realpath`) absolute path. Misconfiguration **fails fast** with a clear message (for example `TOM workspace root is not accessible: … (source: TOM_WORKSPACE_ROOT)`) rather than silently operating on an unknown directory.
+
+```bash
+# Run Tom against any project directory
+TOM_WORKSPACE_ROOT=/path/to/project node server.js
+```
+
+Every consumer reads the same value — file reads/writes, path containment, Git operations, terminal `cwd` resolution, the Action Gateway runtime root, workspace health, the `/project` endpoint, and the VS Code project registry — so no component can be pointed at a different directory. The workspace directory name is also the project name shown in context payloads and health output.
+
+This is deliberately **not** multi-project support: there is still a single authorized root, a single bridge session, and no project switching. The stable project id (`drop`) that bridge routes and clients already use is unchanged; only the filesystem root became configurable. The legacy `DROP_ROOT` export in `agent.js` remains as a read-only compatibility alias for existing call sites and tests — new code should use `getWorkspaceRoot()` / `workspaceRoot()`.
 
 ## 10. Project Context System
 
@@ -406,7 +428,7 @@ Planned capabilities under this architecture: live metrics, logs, graphs, heat m
 
 ## 18. Deployment Model
 
-**Currently implemented:** local developer deployment only — `node server.js` run on a developer's machine, talking to a single authorized project directory on the same filesystem, with a VS Code extension run in development mode (`--extensionDevelopmentPath`) against the same machine.
+**Currently implemented:** local developer deployment only — `node server.js` run on a developer's machine (optionally with `TOM_WORKSPACE_ROOT=/path/to/project` to select the authorized project directory), talking to that single authorized directory on the same filesystem, with a VS Code extension run in development mode (`--extensionDevelopmentPath`) against the same machine.
 
 **Planned, not implemented:**
 - Enterprise/private cloud deployment (multi-project, multi-user, with authentication)
@@ -453,7 +475,7 @@ No ROI figures are claimed here; this is a description of intended value, not a 
 | Persistent audit log | PLANNED | Only in-memory, non-persistent activity tracking exists |
 | RBAC / role provider | PLANNED | `authorization` field reserved in topology schema, unpopulated |
 | Metrics/observability modules | PLANNED | See Section 17 |
-| Multi-project / multi-user support | PLANNED | Single hardcoded project root today |
+| Multi-project / multi-user support | PLANNED | Single configured project root today (see [Section 9](#9-security-model)) |
 
 ## 21. Current Limitations
 
@@ -463,7 +485,7 @@ Tom **cannot currently**:
 - Rate-limit requests.
 - Persist approvals across a server restart (the approval store is in-memory).
 - Maintain a persistent, tamper-evident audit log of applied changes.
-- Operate against more than one project/root at a time (the authorized project root is hardcoded).
+- Operate against more than one project/root at a time (a single workspace root is configured per process — see [Workspace root configuration](#workspace-root-configuration) — with no project switching).
 - Connect to GitHub, Jira, Databricks, AWS, Azure, GCP, or any database/CI/CD/monitoring system — these exist only as declarative manifests.
 - Enforce role-based access control — no role provider exists.
 - Run outside a single developer's local machine — there is no hosted deployment of the local runtime. `cloud/` is a deliberately narrow Vercel boundary (health/status plus a database reachability probe) with no terminal, runtime, filesystem, VS Code, or tool-execution capability, and it is not deployed yet.

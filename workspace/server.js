@@ -21,7 +21,8 @@ const patchValidator = require("./tools/patch-validator");
 const { buildProjectContext } = require("./tools/context-builder");
 
 const {
-  DROP_ROOT,
+  getWorkspaceRoot,
+  getWorkspaceName,
   listProjectFiles,
   readProjectFile,
   getProjectFileInfo
@@ -1357,9 +1358,9 @@ app.post("/context", async (req, res) => {
 app.get("/project", (req, res) => {
   try {
     return res.json({
-      project: "Project Workspace",
+      project: getWorkspaceName(),
 
-      root: DROP_ROOT,
+      root: getWorkspaceRoot(),
 
       files: listProjectFiles()
     });
@@ -1397,7 +1398,7 @@ app.get("/file", (req, res) => {
 
 
     return res.json({
-      project: "Project Workspace",
+      project: getWorkspaceName(),
 
       path: filePath,
 
@@ -1470,7 +1471,7 @@ app.post(
       if (fileInfo.isLarge) {
         return res.status(200).json({
           project:
-            "Project Workspace",
+            getWorkspaceName(),
 
           file:
             filePath,
@@ -1513,7 +1514,7 @@ app.post(
 
       const analysisPrompt = `
 Project root:
-${DROP_ROOT}
+${getWorkspaceRoot()}
 
 File being inspected:
 ${filePath}
@@ -1647,9 +1648,9 @@ app.post("/tools/execute", async (req, res) => {
     }
 
     // Only tools that declare requiresArgs (e.g. vscode.file.read) use client-
-    // supplied args, and those args still pass through the shared DROP project
-    // path validation (validateProjectPath/readProjectFile) before any file is
-    // touched. Zero-argument tools like git.* ignore anything supplied here.
+    // supplied args, and those args still pass through the shared configured
+    // workspace path validation (validateProjectPath/readProjectFile) before any
+    // file is touched. Zero-argument tools like git.* ignore anything supplied.
     const result = await actionGateway.executeTool(tool, args);
 
     if (result.success) {
@@ -1674,7 +1675,7 @@ app.post("/tools/execute", async (req, res) => {
 // ---------------------------------------
 
 app.get("/health", (req, res) => {
-  const health = buildWorkspaceHealth('drop', {
+  const health = buildWorkspaceHealth(projectRegistry.DEFAULT_PROJECT_ID, {
     projectRegistry,
     pluginManager,
     vscodeBridge,
@@ -2076,7 +2077,7 @@ function startServer(port = PORT, host = "0.0.0.0") {
     );
 
     console.log(
-      `Authorized project: ${DROP_ROOT}`
+      `Authorized project: ${getWorkspaceRoot()}`
     );
 
     console.log(

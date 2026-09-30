@@ -169,7 +169,7 @@ function planVerification(message) {
   const intent = require("./runtime-intent").classify(message);
   if (intent?.tool !== "terminal.run") return null;
   try {
-    require("./command-policy").command(require("../agent").DROP_ROOT, intent.args.cwd, intent.args.command);
+    require("./command-policy").command(require("../agent").getWorkspaceRoot(), intent.args.cwd, intent.args.command);
     return intent.args;
   } catch { return null; }
 }

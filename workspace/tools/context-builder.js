@@ -7,6 +7,7 @@
 // is enforced exactly once, by those tools.
 
 const actionGateway = require("./action-gateway");
+const { getWorkspaceName } = require("../agent");
 
 const MAX_TREE_ENTRIES = 500;
 const MAX_FILE_CONTENT_CHARS = 4000;
@@ -77,7 +78,7 @@ async function buildProjectContext(filePaths = []) {
 
   return {
     version: "tom-context-v1",
-    project: "Drop",
+    project: getWorkspaceName(),
     generatedAt: new Date().toISOString(),
     tree,
     files,

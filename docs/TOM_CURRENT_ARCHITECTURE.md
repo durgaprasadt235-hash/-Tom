@@ -214,10 +214,14 @@ Enforced controls include: relative working directories only, rejection of
 traversal segments, rejection of arbitrary absolute paths, real-path
 validation, symlink containment, and protected file/path rules (including
 `.git`, `.env*`, `node_modules`, and sensitive extensions). See
-`workspace/agent.js` (`DROP_ROOT`, `BLOCKED_NAMES`, `BLOCKED_EXTENSIONS`).
+`workspace/agent.js` (`BLOCKED_NAMES`, `BLOCKED_EXTENSIONS`) and
+`workspace/tools/workspace-root.js` (`TOM_WORKSPACE_ROOT` /
+`TOM_PROJECT_ROOT` / `TOM_WORKSPACE`, with the legacy `/Users/tdurg/Projects/Drop`
+default retained).
 
-The current implementation remains bound to a single authorized project and
-has not yet been generalized into a true multi-project platform.
+The current implementation remains bound to a single authorized project
+(`TOM_WORKSPACE_ROOT` selects which directory that is) and has not yet been
+generalized into a true multi-project platform.
 
 ### Approval-Controlled Execution
 

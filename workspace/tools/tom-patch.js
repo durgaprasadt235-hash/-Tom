@@ -9,7 +9,10 @@ const agent = require("../agent");
 const patchValidator = require("./patch-validator");
 
 const REQUIRED_VERSION = "tom-patch-v1";
-const REQUIRED_PROJECT = "Drop";
+// The patch contract's project name must match the configured workspace: "Drop"
+// under the retained legacy default root, otherwise the workspace directory
+// name (see tools/workspace-root.js).
+const REQUIRED_PROJECT = agent.getWorkspaceName();
 const MAX_EDITS = 20;
 const ALLOWED_EDIT_KEYS = ["path", "oldText", "newText"];
 

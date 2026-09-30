@@ -1,7 +1,22 @@
 const fs = require("fs");
 const path = require("path");
+const { getWorkspaceRoot, getWorkspaceName } = require("./tools/workspace-root");
 
-const DROP_ROOT = "/Users/tdurg/Projects/Drop";
+// Portable single-project workspace root. Resolved once per process from
+// TOM_WORKSPACE_ROOT (preferred), TOM_PROJECT_ROOT / TOM_WORKSPACE aliases,
+// or the intentionally retained legacy default. Validation (exists, is a
+// directory, canonical realpath) happens inside workspace-root.js; any
+// misconfiguration fails fast here at require time rather than silently
+// operating on an unknown directory.
+function workspaceRoot() {
+  return getWorkspaceRoot();
+}
+
+// Legacy alias preserved for compatibility with existing call sites and
+// tests. Prefer workspaceRoot()/getWorkspaceRoot() in new code. The exported
+// DROP_ROOT value is a snapshot from require time; workspaceRoot() always
+// reflects the configured canonical root.
+const DROP_ROOT = getWorkspaceRoot();
 
 // --------------------------------------------------
 // SECURITY CONFIGURATION
@@ -38,15 +53,15 @@ function validateProjectPath(relativePath) {
     throw new Error("A valid project path is required");
   }
 
-  const resolvedRoot = path.resolve(DROP_ROOT);
-  const resolvedPath = path.resolve(DROP_ROOT, relativePath);
+  const resolvedRoot = workspaceRoot();
+  const resolvedPath = path.resolve(workspaceRoot(), relativePath);
 
-  // Never allow Tom to escape the DROP project.
+  // Never allow Tom to escape the configured workspace.
   if (
     resolvedPath !== resolvedRoot &&
     !resolvedPath.startsWith(resolvedRoot + path.sep)
   ) {
-    throw new Error("Access outside DROP project is blocked");
+    throw new Error("Access outside authorized workspace is blocked");
   }
 
   const relativeResolved = path.relative(
@@ -154,7 +169,7 @@ function getProjectTree(dir, currentDepth) {
     }
 
     const fullPath = path.join(dir, entry.name);
-    const relPath = path.relative(DROP_ROOT, fullPath);
+    const relPath = path.relative(workspaceRoot(), fullPath);
 
     // Entry count limit
     if (result.tree.length >= MAX_ENTRIES) {
@@ -190,7 +205,7 @@ function searchProjectFiles(query) {
   if (!terms.length) return { query: String(query || ""), matches: [] };
 
   const matches = [];
-  for (const entry of getProjectTree(DROP_ROOT).tree) {
+  for (const entry of getProjectTree(workspaceRoot()).tree) {
     if (entry.type !== "file") continue;
     const pathText = entry.path.toLowerCase();
     let score = terms.reduce((total, term) => total + (pathText.includes(term) ? 3 : 0), 0);
@@ -210,12 +225,12 @@ function searchProjectFiles(query) {
 }
 
 // --------------------------------------------------
-// LIST DROP PROJECT FILES (top level only)
+// LIST WORKSPACE PROJECT FILES (top level only)
 // --------------------------------------------------
 
 function listProjectFiles() {
   return fs
-    .readdirSync(DROP_ROOT, {
+    .readdirSync(workspaceRoot(), {
       withFileTypes: true
     })
     .filter(item => {
@@ -245,7 +260,7 @@ function listProjectFiles() {
 }
 
 // --------------------------------------------------
-// READ DROP PROJECT FILE
+// READ WORKSPACE PROJECT FILE
 // --------------------------------------------------
 
 function readProjectFile(relativePath) {
@@ -259,14 +274,14 @@ function readProjectFile(relativePath) {
   }
 
   // SECURITY: resolve symlinks and re-check containment so a symlink
-  // inside the project cannot be used to read files outside DROP_ROOT.
+  // inside the project cannot be used to read files outside the workspace.
   const realPath = fs.realpathSync(resolvedFile);
-  const resolvedRoot = path.resolve(DROP_ROOT);
+  const resolvedRoot = workspaceRoot();
   if (
     realPath !== resolvedRoot &&
     !realPath.startsWith(resolvedRoot + path.sep)
   ) {
-    throw new Error("Access outside DROP project is blocked");
+    throw new Error("Access outside authorized workspace is blocked");
   }
 
   const stats = fs.statSync(resolvedFile);
@@ -436,14 +451,14 @@ function writeProjectFile(relativePath, content) {
     }
 
     // SECURITY: if the parent directory is (or contains) a symlink that
-    // resolves outside DROP_ROOT, refuse the write even though the target
+    // resolves outside the workspace, refuse the write even though the target
     // file itself may not exist yet.
     const parentDir = path.dirname(resolvedFile);
     if (fs.existsSync(parentDir)) {
       const realParent = fs.realpathSync(parentDir);
-      const resolvedRoot = path.resolve(DROP_ROOT);
+      const resolvedRoot = workspaceRoot();
       if (realParent !== resolvedRoot && !realParent.startsWith(resolvedRoot + path.sep)) {
-        throw new Error("Access outside DROP project is blocked");
+        throw new Error("Access outside authorized workspace is blocked");
       }
     }
 
@@ -542,6 +557,10 @@ function decrementActiveRequests() {
 
 module.exports = {
   DROP_ROOT,
+  WORKSPACE_ROOT: DROP_ROOT,
+  workspaceRoot,
+  getWorkspaceRoot,
+  getWorkspaceName,
   listProjectFiles,
   readProjectFile,
   getProjectFileInfo,

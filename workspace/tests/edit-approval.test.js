@@ -392,7 +392,7 @@ test('symlink escape is blocked when applying an approved edit', async () => {
       path: SYMLINK_RELATIVE_PATH
     });
     assert.equal(result.success, false);
-    assert.match(result.error, /symbolic link|outside .*project is blocked/i);
+    assert.match(result.error, /symbolic link|outside .*(?:project|workspace) is blocked/i);
     assert.equal(fs.readFileSync(OUTSIDE_TARGET_PATH, 'utf8'), 'outside content\n');
   } finally {
     fs.unlinkSync(SYMLINK_ABSOLUTE_PATH);

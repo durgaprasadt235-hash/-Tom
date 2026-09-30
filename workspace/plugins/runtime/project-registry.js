@@ -1,12 +1,17 @@
 const path = require("path");
-const { DROP_ROOT } = require("../../agent");
+const { getWorkspaceRoot, getWorkspaceName } = require("../../agent");
+
+// TOM is intentionally single-project: the configured workspace root is the
+// only project. The id stays stable ("drop") so existing bridge routes,
+// sessions, and clients keep working unchanged.
+const DEFAULT_PROJECT_ID = "drop";
 
 const PROJECTS = Object.freeze({
-  drop: Object.freeze({
-    id: "drop",
+  [DEFAULT_PROJECT_ID]: Object.freeze({
+    id: DEFAULT_PROJECT_ID,
     enterpriseId: "local-enterprise",
-    name: "Drop",
-    root: path.resolve(DROP_ROOT)
+    name: getWorkspaceName(),
+    root: getWorkspaceRoot()
   })
 });
 
@@ -19,4 +24,4 @@ function validateProjectId(projectId) {
   return getProject(projectId) !== null;
 }
 
-module.exports = { getProject, validateProjectId };
+module.exports = { getProject, validateProjectId, DEFAULT_PROJECT_ID };

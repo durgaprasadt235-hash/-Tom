@@ -99,7 +99,17 @@ function acceptHandshake(projectId, payload) {
   if (!validClientInstanceId(payload.clientInstanceId)) throw new Error("invalid_bridge_client");
   const current = getSession(projectId);
   if (current && current.clientInstanceId !== payload.clientInstanceId) throw new Error("vscode_bridge_session_owned");
-  const roots = Array.isArray(payload.workspaceFolders) ? payload.workspaceFolders.map((root) => path.resolve(String(root))) : [];
+  const roots = Array.isArray(payload.workspaceFolders)
+    ? payload.workspaceFolders.map((root) => {
+        const candidate = String(root);
+        try {
+          if (fs.existsSync(candidate)) return fs.realpathSync(candidate);
+        } catch (_) {
+          // Fall through to lexical resolution below.
+        }
+        return path.resolve(candidate);
+      })
+    : [];
   if (!roots.includes(project.root)) throw new Error("authorized_workspace_not_open");
   const session = {
     sessionId: crypto.randomUUID(), connectedAt: new Date().toISOString(), lastSeen: Date.now(),
@@ -230,7 +240,7 @@ function readFile(projectId, relativePath) {
   if (typeof relativePath !== "string" || !relativePath.trim()) {
     throw new Error("A valid project file path is required");
   }
-  // Reuses agent.js readProjectFile: same DROP_ROOT containment,
+  // Reuses agent.js readProjectFile: same configured-workspace containment,
   // BLOCKED_NAMES/BLOCKED_EXTENSIONS filters, and 1 MB read limit.
   const content = readProjectFile(relativePath);
   return { path: relativePath, content, source: "project_filesystem" };
