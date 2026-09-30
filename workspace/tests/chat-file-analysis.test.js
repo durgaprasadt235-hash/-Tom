@@ -10,6 +10,7 @@ const {
   planVscodeTools,
   planFileAnalysis,
   planProjectDiscovery,
+  planWorkspaceDiscovery,
   createExecutionPlan,
   extractExplicitFilePath
 } = require('../tools/chat-tool-planner');
@@ -253,4 +254,131 @@ test('existing VS Code and Git tools still work unaffected', async () => {
 
   const gitStatus = await actionGateway.executeTool('git.status');
   assert.equal(gitStatus.success, true);
+
+// --------------------------------------------------
+// Workspace overview intent (Phase 2.1 Step 2 — workspace.discover)
+// --------------------------------------------------
+
+const WORKSPACE_OVERVIEW_PROMPTS = [
+  'What project is currently open?',
+  'Analyze this workspace.',
+  'What languages and frameworks does this project use?',
+  'What package manager does this project use?',
+  'Give me an overview of this project.'
+];
+
+test('workspace overview prompts select exactly workspace.discover', () => {
+  for (const message of WORKSPACE_OVERVIEW_PROMPTS) {
+    const plan = createExecutionPlan(message);
+    assert.equal(plan.intent, 'inspect_workspace', message);
+    assert.deepEqual(
+      plan.steps,
+      [{ tool: 'workspace.discover', args: {}, riskLevel: 'read' }],
+      message
+    );
+  }
+});
+
+test('equivalent workspace overview wording also selects workspace.discover', () => {
+  const equivalents = [
+    'Which workspace am I in?',
+    'Summarize this repo',
+    'Summarize the workspace',
+    'Give me a project overview',
+    'Show me the project structure',
+    'Describe this codebase',
+    'What tech stack does this project use?',
+    'List the dependencies of this workspace',
+    'Tell me about this project',
+    'What does this project do?',
+    'Assess our codebase'
+  ];
+
+  for (const message of equivalents) {
+    const plan = planWorkspaceDiscovery(message);
+    assert.ok(plan, message);
+    assert.equal(plan.intent, 'inspect_workspace', message);
+    assert.deepEqual(
+      plan.steps,
+      [{ tool: 'workspace.discover', args: {}, riskLevel: 'read' }],
+      message
+    );
+  }
+});
+
+test('workspace discovery never captures targeted inspection or unrelated chat', () => {
+  const notDiscovery = [
+    'inspect the project for the login button',
+    'search the project for the login button',
+    'analyze web/app/page.tsx',
+    'git status',
+    'Which files handle the login button?',
+    "What is this project's login flow?",
+    'Where is the login button in this project?',
+    'Scan this project for secrets',
+    'Analyze this project for the login button',
+    'Inspect this repo to find the auth flow',
+    'Which package manager should I use for a new project?',
+    'What languages does a typical Next.js project use?',
+    'Summarize this file',
+    'What is the weather today?'
+  ];
+
+  for (const message of notDiscovery) {
+    assert.equal(planWorkspaceDiscovery(message), null, message);
+    const plan = createExecutionPlan(message);
+    assert.ok(!plan.steps.some((step) => step.tool === 'workspace.discover'), message);
+  }
+});
+
+test('regression: project search, file analysis and git routing are unchanged', () => {
+  const projectPlan = createExecutionPlan('inspect the project for the login button');
+  assert.equal(projectPlan.intent, 'inspect_project');
+  assert.deepEqual(
+    projectPlan.steps.map((step) => step.tool),
+    ['vscode.workspace.tree', 'vscode.workspace.search', 'vscode.file.read']
+  );
+
+  const sourcePlan = createExecutionPlan('analyze web/app/page.tsx');
+  assert.equal(sourcePlan.intent, 'inspect_source');
+  assert.deepEqual(sourcePlan.steps, [
+    { tool: 'vscode.file.read', args: { path: 'web/app/page.tsx' }, riskLevel: 'read' }
+  ]);
+
+  const gitPlan = createExecutionPlan('git status');
+  assert.equal(gitPlan.intent, 'inspect_git');
+  assert.deepEqual(gitPlan.steps.map((step) => step.tool), ['git.status', 'git.diff']);
+});
+
+test('workspace.discover is registered read-only and runs without arguments', async () => {
+  const registered = actionGateway
+    .getRegisteredTools()
+    .find((tool) => tool.name === 'workspace.discover');
+  assert.ok(registered, 'workspace.discover must be registered in the Action Gateway');
+  assert.equal(registered.riskLevel, 'read');
+  assert.equal(registered.capability, 'workspace.discover');
+  assert.ok(!registered.requiresArgs, 'workspace.discover takes no arguments');
+
+  const plan = createExecutionPlan('Give me an overview of this project.');
+  const calls = [];
+  const evidence = await executePlan(plan, async (tool, args) => {
+    calls.push({ tool, args });
+    return actionGateway.executeTool(tool, args);
+  });
+
+  assert.deepEqual(calls, [{ tool: 'workspace.discover', args: {} }]);
+  assert.equal(evidence.length, 1);
+  assert.equal(evidence[0].tool, 'workspace.discover');
+  assert.equal(evidence[0].success, true);
+  assert.equal(evidence[0].data.version, 'workspace-discovery-v1');
+  assert.equal(typeof evidence[0].data.workspace.root, 'string');
+
+  // Zero-argument by contract: unexpected caller input cannot redirect the root.
+  const withArgs = await actionGateway.executeTool('workspace.discover', {
+    path: '../../etc/passwd'
+  });
+  assert.equal(withArgs.success, true);
+  assert.equal(withArgs.data.workspace.root, evidence[0].data.workspace.root);
+});
+
 });

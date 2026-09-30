@@ -1,5 +1,6 @@
 // Tom Action Gateway - central registry for controlled read-only execution.
 const gitTool = require("./git-tool");
+const workspaceDiscovery = require("./workspace-discovery");
 const pluginManager = require("../plugins/runtime/plugin-manager");
 const vscodeBridge = require("../plugins/vscode/vscode-bridge");
 const activityTracker = require("../plugins/runtime/activity-tracker");
@@ -35,6 +36,9 @@ const STATIC_TOOLS = {
   "git.log": { name: "git.log", description: "Get commit history of the authorized workspace repository", capability: "repository.log", riskLevel: "read", handler: gitTool.log },
   "git.diff": { name: "git.diff", description: "Show file differences in the authorized workspace repository", capability: "repository.diff", riskLevel: "read", handler: gitTool.diff },
 
+  // Read-only, bridge-independent workspace structure discovery. Reuses the
+  // bounded workspace tree reader and the read-only Git tool; writes nothing.
+  "workspace.discover": { name: "workspace.discover", description: "Discover the authorized workspace: identity, repository state, manifests, languages, frameworks, package managers and bounded composition evidence", capability: "workspace.discover", riskLevel: "read", handler: () => workspaceDiscovery.discoverWorkspace() }
 };
 
 const VSCODE_TOOLS = {

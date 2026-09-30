@@ -106,6 +106,11 @@ function validateProjectPath(relativePath) {
 const MAX_DEPTH = 10;
 const MAX_ENTRIES = 500;
 
+// Published traversal bounds. The recursive project tree inspector below is the
+// only workspace crawler in TOM; read-only consumers (workspace discovery)
+// reuse it and report these bounds instead of defining their own limits.
+const TREE_LIMITS = { maxDepth: MAX_DEPTH, maxEntries: MAX_ENTRIES };
+
 function isAllowedForTraversal(entryName) {
   // Block by exact name
   if (BLOCKED_NAMES.has(entryName)) {
@@ -561,6 +566,7 @@ module.exports = {
   workspaceRoot,
   getWorkspaceRoot,
   getWorkspaceName,
+  TREE_LIMITS,
   listProjectFiles,
   readProjectFile,
   getProjectFileInfo,

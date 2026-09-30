@@ -175,6 +175,18 @@ files), and local Git inspection. See `workspace/agent.js`,
 `workspace/tools/context-builder.js`, `workspace/tools/tom-context.js`,
 `workspace/tools/git-tool.js`, and `workspace/plugins/vscode/vscode-bridge.js`.
 
+Workspace discovery (`workspace/tools/workspace-discovery.js`, Phase 2.1
+Step 2) adds bounded, read-only, evidence-backed structural discovery for the
+single configured workspace: identity, Git state, known manifests, extension
+based language counts, dependency-backed frameworks, lockfile-based package
+manager evidence, known directories, and bounded composition counts. It reuses
+`workspace-root.js` for the root, the single bounded tree reader in
+`workspace/agent.js` for traversal, and read-only `git-tool.js` for repository
+state; it never requires the VS Code bridge and never writes. It is exposed
+exclusively through the Action Gateway as the read-only tool
+`workspace.discover` (schema `workspace-discovery-v1`). It does not replace
+`tom-context-v1`, and no discovery payload is added to chat requests.
+
 ### Action Gateway
 
 The Action Gateway (`workspace/tools/action-gateway.js`) is the central

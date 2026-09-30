@@ -165,6 +165,75 @@ function planProjectDiscovery(message) {
   };
 }
 
+// --------------------------------------------------
+// Workspace overview (Phase 2.1 Step 2): workspace.discover
+//
+// NARROW, high-precision intent for questions about the workspace as a
+// whole: its identity, its technology composition, or an explicit
+// overview/summary of it.
+//
+// A generic word on its own ("project", "analyze", "inspect", "repo")
+// is NEVER enough. Exactly one of the following is required:
+//
+//   1. identity       - "what/which project is currently open?"
+//   2. overview       - "overview/summary/structure of this project"
+//   3. about          - "what is this project?" / "tell me about this repo"
+//   4. composition    - "what languages/frameworks/package manager ...?"
+//   5. whole-object   - "analyze this workspace" with NO purpose clause
+//
+// Targeted inspection keeps its existing routing because the whole-object
+// form is skipped as soon as the request narrows itself with a purpose
+// clause ("... for the login button", "... to find the auth flow"), and
+// because this planner runs only after planFileAnalysis and
+// planProjectDiscovery have declined the message.
+// --------------------------------------------------
+const WORKSPACE_NOUN = /\b(?:project|workspace|repo|repository|codebase)\b/i;
+const WORKSPACE_QUESTION = /\b(?:what|which|list|show|tell(?:\s+me)?|name|give\s+me)\b/i;
+const WORKSPACE_IDENTITY_SIGNAL = /\b(?:open|opened|currently|loaded|active|am\s+i|working\s+(?:in|on))\b/i;
+const WORKSPACE_OVERVIEW_SIGNAL = /\b(?:overview|summary|summari[sz]e|sum\s+up|rundown|snapshot|high[- ]level|structure|layout|architecture|organi[sz]ation|purpose|goals?|mission|objective)\b/i;
+const WORKSPACE_COMPOSITION_SIGNAL = /\b(?:languages?|frameworks?|libraries|tech(?:nology)?\s+stack|stack|package\s+managers?|dependenc(?:y|ies)|tooling|build\s+systems?|runtimes?)\b/i;
+// "What project is currently open?" / "Which workspace am I in?" - the
+// identity signal must belong to the workspace question itself, so
+// "what is this project's login flow?" is not read as workspace identity.
+const WORKSPACE_IDENTITY = /\b(?:what|which)\b[^.?!]*\b(?:project|workspace|repo|repository|codebase)\b[^.?!]*\b(?:open|opened|currently|loaded|active|am\s+i|working\s+(?:in|on))\b|\b(?:what|which)\b[^.?!]*\b(?:open|opened|currently|loaded|active|am\s+i)\b[^.?!]*\b(?:project|workspace|repo|repository|codebase)\b/i;
+// "describe this codebase" / "summarize the workspace" - the workspace noun
+// must be the direct object, so "describe the login button in this project"
+// stays a targeted ask.
+const WORKSPACE_DESCRIBE = /\b(?:describe|summari[sz]e|sum\s+up|explain|outline|characteri[sz]e)\b\s+(?:(?:a|an|the|this|our|my|high[- ]level|brief|quick|overall|general)\s+){0,2}(?:project|workspace|repo|repository|codebase)\b/i;
+// "what is this project?" / "tell me about this workspace" - but NOT
+// "what is this project's login flow?" (possessive target = targeted ask).
+const WORKSPACE_ABOUT_THIS = /(?:\bwhat(?:'s| is)\b|\btell\s+me\s+about\b)[^.?!]*\bthis\s+(?:project|workspace|repo|repository|codebase)\b(?!['’]s)/i;
+// "what does this project do?" / "what does this repo contain?"
+const WORKSPACE_ABOUT_DO = /\bwhat\s+does\s+this\s+(?:project|workspace|repo|repository|codebase)\b(?!['’]s)/i;
+// "which package manager should I use for a new project?" / "what languages
+// does a typical Next.js project use?" - advice about some other workspace is
+// never a reason to scan the one that is open.
+const WORKSPACE_HYPOTHETICAL = /\b(?:new|another|any|some|next|other|typical|similar|generic|different|separate)\b(?:\s+\S+){0,2}\s+(?:project|workspace|repo|repository|codebase)\b/i;
+const WORKSPACE_WHOLE_OBJECT = /\b(?:analy[sz]e|inspect|examine|assess|audit|scan|discover|profile|review)\b\s+(?:this|the|my|our|the\s+entire|the\s+whole)\s+(?:project|workspace|repo|repository|codebase)\b/i;
+const WORKSPACE_PURPOSE_CLAUSE = /\b(?:for|about|to\s+(?:find|locate|trace|see|check|understand)|where|which|that\s+(?:handles?|controls?|implements?))\b/i;
+
+function planWorkspaceDiscovery(message) {
+  const text = String(message ?? "");
+  if (!text.trim()) return null;
+  if (!WORKSPACE_NOUN.test(text)) return null;
+  if (WORKSPACE_HYPOTHETICAL.test(text)) return null;
+
+  const asks = WORKSPACE_QUESTION.test(text);
+  const identity = asks && /\b(?:what|which)\b/i.test(text) && WORKSPACE_IDENTITY.test(text);
+  const overview = WORKSPACE_OVERVIEW_SIGNAL.test(text) && (asks || /\b(?:this|the|my|our)\b/i.test(text));
+  const describe = WORKSPACE_DESCRIBE.test(text);
+  const about = WORKSPACE_ABOUT_THIS.test(text) || WORKSPACE_ABOUT_DO.test(text);
+  const composition = asks && WORKSPACE_COMPOSITION_SIGNAL.test(text);
+  const wholeWorkspace = WORKSPACE_WHOLE_OBJECT.test(text) && !WORKSPACE_PURPOSE_CLAUSE.test(text);
+
+  if (!identity && !overview && !describe && !about && !composition && !wholeWorkspace) return null;
+
+  return {
+    intent: "inspect_workspace",
+    steps: [{ tool: "workspace.discover", args: {}, riskLevel: "read" }]
+  };
+}
+
 function planVerification(message) {
   const intent = require("./runtime-intent").classify(message);
   if (intent?.tool !== "terminal.run") return null;
@@ -271,6 +340,12 @@ function createExecutionPlan(message) {
   const filePlan = planFileAnalysis(message);
   const projectPlan = !filePlan ? planProjectDiscovery(message) : null;
   if (projectPlan) return projectPlan;
+  // Workspace overview (workspace.discover) is evaluated only after the
+  // targeted file/project plans declined the message, so existing
+  // inspection routing ("inspect the project for the login button",
+  // "analyze web/app/page.tsx") always wins.
+  const workspacePlan = !filePlan ? planWorkspaceDiscovery(message) : null;
+  if (workspacePlan) return workspacePlan;
   const vscodeTools = filePlan && filePlan.mode === "explicit" ? [] : planVscodeTools(message);
   const plannedTools = [...new Set([...planGitTools(message), ...vscodeTools])];
   const steps = plannedTools.map((tool) => ({ tool, args: {}, riskLevel: "read" }));
@@ -318,6 +393,7 @@ module.exports = {
   planVscodeTools,
   planFileAnalysis,
   planProjectDiscovery,
+  planWorkspaceDiscovery,
   deriveProjectSearchTerms,
   planCodeInspection,
   planVerification,

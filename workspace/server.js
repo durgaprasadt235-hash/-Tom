@@ -183,7 +183,8 @@ const TOOL_ACTIVITY_LABELS = {
   "vscode.workspace.tree": "Reading VS Code workspace tree...",
   "vscode.file.active": "Reading active VS Code file...",
   "vscode.diagnostics": "Reading VS Code diagnostics...",
-  "vscode.file.read": "Reading authorized project file..."
+  "vscode.file.read": "Reading authorized project file...",
+  "workspace.discover": "Discovering workspace..."
 };
 
 function truncateToolOutput(text, max) {
