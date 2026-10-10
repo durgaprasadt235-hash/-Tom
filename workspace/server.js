@@ -29,6 +29,7 @@ const {
 } = require("./agent");
 
 const runtimeIntent = require("./tools/runtime-intent");
+const workspaceRoot = require("./tools/workspace-root");
 
 const app = express();
 
@@ -43,6 +44,10 @@ app.use((req, res, next) => {
   if (req.method === "OPTIONS") return res.sendStatus(204);
   next();
 });
+
+// Every request keeps the immutable workspace context it started under.
+// A later activation cannot make an in-flight request dynamically retarget.
+app.use((req, res, next) => workspaceRoot.runWithWorkspaceContext(next));
 
 
 // ---------------------------------------
@@ -321,13 +326,35 @@ function taskTransitionError(res, error) {
   return res.status(409).json({ error: error.message || "Invalid task transition" });
 }
 
+function createWorkspaceTask(options = {}) {
+  const context = workspaceRoot.getOperationWorkspaceContext();
+  return taskStore.create({ ...options, workspaceGeneration: context.generation });
+}
+
+function isTaskInActiveWorkspace(taskId) {
+  return taskStore.isBoundToWorkspace(taskId, workspaceRoot.getWorkspaceContext().generation);
+}
+
+function canInitiateWorkspaceTaskAction(taskId) {
+  if (!isTaskInActiveWorkspace(taskId)) {
+    return { allowed: false, state: "STALE_WORKSPACE", reason: "Task belongs to a previous workspace" };
+  }
+  return taskStore.canInitiateAction(taskId);
+}
+
+function staleWorkspaceTask(res) {
+  return res.status(409).json({ error: "Task belongs to a previous workspace; start a new task", workspaceChanged: true });
+}
+
 app.post("/task", (req, res) => {
   const label = req.body && typeof req.body.label === "string" ? req.body.label : null;
-  const session = taskStore.create({ label });
+  const session = createWorkspaceTask({ label });
   return res.json({ task: taskStore.view(session.taskId) });
 });
 
 app.get("/task/:taskId", (req, res) => {
+  if (!taskStore.get(req.params.taskId)) return unknownTask(res);
+  if (!isTaskInActiveWorkspace(req.params.taskId)) return staleWorkspaceTask(res);
   const task = taskStore.view(req.params.taskId);
   return task ? res.json({ task }) : unknownTask(res);
 });
@@ -340,6 +367,7 @@ app.get("/runtime/open-app", async (_req, res) => {
 app.post("/task/:taskId/pause", (req, res) => {
   const { taskId } = req.params;
   if (!taskStore.get(taskId)) return unknownTask(res);
+  if (!isTaskInActiveWorkspace(taskId)) return staleWorkspaceTask(res);
   try {
     taskStore.pause(taskId, "user");
     // Abort the in-flight model call at the safe boundary. No process is
@@ -355,6 +383,7 @@ app.post("/task/:taskId/pause", (req, res) => {
 app.post("/task/:taskId/resume", (req, res) => {
   const { taskId } = req.params;
   if (!taskStore.get(taskId)) return unknownTask(res);
+  if (!isTaskInActiveWorkspace(taskId)) return staleWorkspaceTask(res);
   try {
     const session = taskStore.get(taskId);
     const instruction = req.body && typeof req.body.instruction === "string" ? req.body.instruction.trim() : "";
@@ -373,6 +402,7 @@ app.post("/task/:taskId/resume", (req, res) => {
 app.post("/task/:taskId/edit", (req, res) => {
   const { taskId } = req.params;
   if (!taskStore.get(taskId)) return unknownTask(res);
+  if (!isTaskInActiveWorkspace(taskId)) return staleWorkspaceTask(res);
   try {
     const instruction = req.body && typeof req.body.instruction === "string" ? req.body.instruction.trim() : "";
     taskStore.editInstruction(taskId, instruction);
@@ -386,6 +416,7 @@ app.post("/task/:taskId/stop", async (req, res) => {
   const { taskId } = req.params;
   const session = taskStore.get(taskId);
   if (!session) return unknownTask(res);
+  if (!isTaskInActiveWorkspace(taskId)) return staleWorkspaceTask(res);
   try {
     taskStore.stop(taskId, "user");
     const inFlight = modelAbortByTask.get(taskId);
@@ -444,6 +475,7 @@ app.post("/attachment", (req, res) => {
     if (!taskId || !taskStore.get(taskId)) {
       return res.status(400).json({ error: "A valid taskId is required" });
     }
+    if (!isTaskInActiveWorkspace(taskId)) return staleWorkspaceTask(res);
     const attachment = attachmentStore.create({
       taskId,
       name: body.name,
@@ -459,12 +491,14 @@ app.post("/attachment", (req, res) => {
 
 app.get("/attachment/:taskId", (req, res) => {
   if (!taskStore.get(req.params.taskId)) return unknownTask(res);
+  if (!isTaskInActiveWorkspace(req.params.taskId)) return staleWorkspaceTask(res);
   return res.json({ attachments: attachmentStore.list(req.params.taskId) });
 });
 
 
 app.post("/chat", async (req, res) => {
   let taskId = null;
+  const requestGeneration = workspaceRoot.getOperationWorkspaceContext().generation;
   try {
     const message = req.body.message;
 
@@ -500,7 +534,11 @@ app.post("/chat", async (req, res) => {
       return res.status(400).json({ error: "Unknown task session" });
     }
     if (!taskId) {
-      taskId = taskStore.create({ label: message.trim().slice(0, 120) }).taskId;
+      taskId = createWorkspaceTask({ label: message.trim().slice(0, 120) }).taskId;
+    }
+
+    if (!taskStore.isBoundToWorkspace(taskId, requestGeneration) || requestGeneration !== workspaceRoot.getWorkspaceContext().generation) {
+      return staleWorkspaceTask(res);
     }
 
     // ONE exit path: every payload (success, denial, approval, error) leaves
@@ -508,6 +546,10 @@ app.post("/chat", async (req, res) => {
     // an approval-bearing response waits for approval, anything else completes.
     const baseJson = res.json.bind(res);
     res.json = (payload) => {
+      if (requestGeneration !== workspaceRoot.getWorkspaceContext().generation) {
+        res.status(409);
+        return baseJson({ error: "Workspace changed while this task was running; start a new task", workspaceChanged: true });
+      }
       if (payload && typeof payload === "object") {
         try {
           let approvalId = null;
@@ -561,7 +603,7 @@ app.post("/chat", async (req, res) => {
     // the instruction, never bumps the authority revision, and never the model.
     const approvalContinuation = resolveExecutionApproval(message, taskStore.get(taskId));
     const isContinuation = approvalContinuation !== null || TASK_CONTINUATION.test(message);
-    let gate = taskStore.canInitiateAction(taskId);
+    let gate = canInitiateWorkspaceTaskAction(taskId);
     if (!gate.allowed && TERMINAL_TASK_STATES.has(gate.state) && !isContinuation) {
       // A stopped/finished task stays visible; a NEW message on it is an
       // explicit retry — a fresh PLANNING cycle with recalculated authority.
@@ -573,7 +615,7 @@ app.post("/chat", async (req, res) => {
         taskStore.setInstruction(taskId, retryText);
       }
       taskStore.beginPlanning(taskId);
-      gate = taskStore.canInitiateAction(taskId);
+      gate = canInitiateWorkspaceTaskAction(taskId);
     }
     if (!gate.allowed) {
       // FAIL CLOSED: paused/stopped/transitional tasks initiate NOTHING —
@@ -617,7 +659,7 @@ app.post("/chat", async (req, res) => {
     // so a Pause that landed mid-request prevents the NEXT action, and the
     // in-flight call is abortable at the safe boundary.
     const callModel = async (modelMessages, options = {}) => {
-      const modelGate = taskStore.canInitiateAction(taskId);
+      const modelGate = canInitiateWorkspaceTaskAction(taskId);
       if (!modelGate.allowed) {
         const failure = new Error("Task not actionable: " + modelGate.reason);
         failure.taskControl = modelGate;
@@ -1214,7 +1256,7 @@ app.post("/chat", async (req, res) => {
     const toolEvidence = await executePlan(executionPlan, async (tool, args) => {
       // Re-gate per step: a Pause/Stop that landed mid-request stops the
       // NEXT action instead of silently continuing the plan.
-      const stepGate = taskStore.canInitiateAction(taskId);
+      const stepGate = canInitiateWorkspaceTaskAction(taskId);
       if (!stepGate.allowed) {
         return { success: false, tool, error: "Task not actionable: " + stepGate.reason };
       }

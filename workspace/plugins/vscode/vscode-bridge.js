@@ -165,6 +165,11 @@ function disconnect(projectId, sessionId, clientInstanceId) {
   return { disconnected: true, hadActiveSession: existed };
 }
 
+function invalidateProject(projectId) {
+  challenges.delete(projectId);
+  return sessions.delete(projectId);
+}
+
 
 function launchLocalBridge(projectId) {
   const project = getProject(projectId);
@@ -300,7 +305,7 @@ function applyEdit(projectId, approvalId, relativePath) {
 
 module.exports = {
   detectVSCode, beginHandshake, getChallenge, acceptHandshake, heartbeat,
-  getConnection, disconnect, launchLocalBridge, waitForConnection, workspaceInfo, workspaceTree, searchWorkspace,
+  getConnection, disconnect, invalidateProject, launchLocalBridge, waitForConnection, workspaceInfo, workspaceTree, searchWorkspace,
   activeFile, diagnostics, fileChanges, readFile, proposeEdit, applyEdit
 };
 

@@ -299,9 +299,15 @@ function createRuntimeGateway({ root, projectId = 'drop', services = { web: { cw
   }
 
   async function shutdown() {
+    const outcomes = await Promise.allSettled([
+      ...[...commands.values()].map(handle => handle.terminate('cancelled')),
+      ...[...processes.values()].map(stop)
+    ]);
+    const failures = outcomes.filter(result => result.status === 'rejected').map(result => result.reason);
+    if (failures.length) throw new AggregateError(failures, 'Unable to stop all TOM-owned workspace processes');
     approvals.clear();
-    await Promise.all([...commands.values()].map(handle => handle.terminate('cancelled')));
-    await Promise.all([...processes.values()].map(stop));
+    commands.clear();
+    processes.clear();
   }
   return { executeTool, cancelTaskApprovals, cancelOwnedExecution, openApp, getBrowserTarget, shutdown, getRegisteredTools: () => TOOLS.filter(name => name !== 'runtime.openApp').map(name => ({ name, capability: name,
     riskLevel: READS.includes(name) ? 'read' : 'consequential', description: 'Controlled ' + name })) };

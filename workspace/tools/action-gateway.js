@@ -5,6 +5,9 @@ const pluginManager = require("../plugins/runtime/plugin-manager");
 const vscodeBridge = require("../plugins/vscode/vscode-bridge");
 const activityTracker = require("../plugins/runtime/activity-tracker");
 const { createRuntimeGateway, TOOLS: RUNTIME_TOOLS } = require("./runtime-controller");
+const workspaceRoot = require("./workspace-root");
+const editApprovalStore = require("./edit-approval-store");
+const { DEFAULT_PROJECT_ID } = require("../plugins/runtime/project-registry");
 
 // Trusted application configuration (same class as PORT / TOM_ATTACHMENT_DIR):
 // black-box acceptance runs boot the REAL managed service on a free fixture
@@ -20,12 +23,64 @@ function configuredWebPort() {
   return port;
 }
 
-const runtimeGateway = createRuntimeGateway({
-  root: require("../agent").getWorkspaceRoot(),
-  services: { web: { cwd: "web", host: "localhost", port: configuredWebPort(), healthPath: "/" } }
-});
+function createWorkspaceRuntime(context) {
+  return createRuntimeGateway({
+    root: context.root,
+    projectId: DEFAULT_PROJECT_ID,
+    services: { web: { cwd: "web", host: "localhost", port: configuredWebPort(), healthPath: "/" } }
+  });
+}
 
-const { DEFAULT_PROJECT_ID } = require("../plugins/runtime/project-registry");
+let runtimeGateway = createWorkspaceRuntime(workspaceRoot.getWorkspaceContext());
+let transitioning = false;
+let inFlight = 0;
+let idleWaiters = [];
+
+function releaseOperation() {
+  inFlight -= 1;
+  if (inFlight === 0) {
+    const waiters = idleWaiters;
+    idleWaiters = [];
+    waiters.forEach((resolve) => resolve());
+  }
+}
+
+function waitForOperationsToDrain() {
+  if (inFlight === 0) return Promise.resolve();
+  return new Promise((resolve) => idleWaiters.push(resolve));
+}
+
+function beginOperation(toolName) {
+  const operationContext = workspaceRoot.getOperationWorkspaceContext();
+  if (transitioning) return { error: "Workspace transition in progress" };
+  if (operationContext.generation !== workspaceRoot.getWorkspaceContext().generation) {
+    return { error: "Workspace changed; start a new task" };
+  }
+  inFlight += 1;
+  return { runtime: runtimeGateway, context: operationContext, toolName };
+}
+
+async function transitionWorkspace({ next }) {
+  transitioning = true;
+  try {
+    await waitForOperationsToDrain();
+
+    // Construct the replacement before disturbing the current gateway.
+    const replacement = createWorkspaceRuntime(next);
+    await runtimeGateway.shutdown();
+    editApprovalStore.invalidateWorkspaceApprovals();
+    vscodeBridge.invalidateProject(VSCODE_PROJECT_ID);
+    runtimeGateway = replacement;
+  } finally {
+    transitioning = false;
+  }
+}
+
+workspaceRoot.registerActivationCoordinator(transitionWorkspace);
+
+function activateWorkspace(candidate) {
+  return workspaceRoot.activateWorkspace(candidate);
+}
 
 // Single configured workspace project; the id is the stable registry key.
 const VSCODE_PROJECT_ID = DEFAULT_PROJECT_ID;
@@ -114,52 +169,80 @@ function getRegisteredTools(capabilityFilter = null) {
 }
 
 async function executeTool(toolName, args, context = {}) {
-  if (RUNTIME_TOOLS.includes(toolName)) return runtimeGateway.executeTool(toolName, args, context);
-  if (typeof toolName !== "string" || !Object.hasOwn(currentRegistry(), toolName)) {
-    return { success: false, tool: toolName, error: "Tool not found or unavailable" };
-  }
-  const tool = currentRegistry()[toolName];
-  if (!tool) return { success: false, tool: toolName, error: `Tool not found or unavailable: ${toolName}` };
-  // Read-only by default. "approved_write" is a narrow, explicit exception
-  // used only by vscode.file.apply_edit, which itself refuses to write
-  // without a valid single-use approval. No other risk level is permitted.
-  if (tool.riskLevel !== "read" && tool.riskLevel !== "approved_write") {
-    return { success: false, tool: toolName, error: `Tool not allowed: ${toolName}` };
-  }
-  // Only pass validated, plain-object args through; tool handlers that don't
-  // declare requiresArgs ignore whatever is passed and remain zero-argument.
-  const safeArgs = tool.requiresArgs && args && typeof args === "object" ? args : undefined;
-  const isVSCodeTool = toolName.startsWith("vscode.");
-  const operationId = isVSCodeTool
-    ? activityTracker.start({ projectId: VSCODE_PROJECT_ID, pluginId: "vscode", capability: tool.capability })
-    : null;
+  const lease = beginOperation(toolName);
+  if (lease.error) return { success: false, tool: toolName, error: lease.error };
   try {
-    const result = { success: true, tool: toolName, data: await tool.handler(safeArgs) };
-    if (operationId) activityTracker.complete(operationId);
-    return result;
-  } catch (error) {
-    if (operationId) activityTracker.fail(operationId);
-    return { success: false, tool: toolName, error: error.message || "Unknown error occurred" };
+    if (RUNTIME_TOOLS.includes(toolName)) return await lease.runtime.executeTool(toolName, args, context);
+    if (typeof toolName !== "string" || !Object.hasOwn(currentRegistry(), toolName)) {
+      return { success: false, tool: toolName, error: "Tool not found or unavailable" };
+    }
+    const tool = currentRegistry()[toolName];
+    if (!tool) return { success: false, tool: toolName, error: `Tool not found or unavailable: ${toolName}` };
+    // Read-only by default. "approved_write" is a narrow, explicit exception
+    // used only by vscode.file.apply_edit, which itself refuses to write
+    // without a valid single-use approval. No other risk level is permitted.
+    if (tool.riskLevel !== "read" && tool.riskLevel !== "approved_write") {
+      return { success: false, tool: toolName, error: `Tool not allowed: ${toolName}` };
+    }
+    const safeArgs = tool.requiresArgs && args && typeof args === "object" ? args : undefined;
+    const isVSCodeTool = toolName.startsWith("vscode.");
+    const operationId = isVSCodeTool
+      ? activityTracker.start({ projectId: VSCODE_PROJECT_ID, pluginId: "vscode", capability: tool.capability })
+      : null;
+    try {
+      const result = { success: true, tool: toolName, data: await tool.handler(safeArgs) };
+      if (operationId) activityTracker.complete(operationId);
+      return result;
+    } catch (error) {
+      if (operationId) activityTracker.fail(operationId);
+      return { success: false, tool: toolName, error: error.message || "Unknown error occurred" };
+    }
+  } finally {
+    releaseOperation();
   }
 }
 
 // Task-control plane passthroughs: Stop cancels task-bound approvals and
 // terminates TOM-owned commands without creating a new approval.
 function cancelTaskApprovals(taskId) {
-  return runtimeGateway.cancelTaskApprovals(taskId);
+  const lease = beginOperation("execution.cancelApprovals");
+  if (lease.error) return [];
+  try {
+    return lease.runtime.cancelTaskApprovals(taskId);
+  } finally {
+    releaseOperation();
+  }
 }
 
-function cancelOwnedExecution(executionId) {
-  return runtimeGateway.cancelOwnedExecution(executionId);
+async function cancelOwnedExecution(executionId) {
+  const lease = beginOperation("terminal.cancel");
+  if (lease.error) return { success: false, tool: "terminal.cancel", error: lease.error };
+  try {
+    return await lease.runtime.cancelOwnedExecution(executionId);
+  } finally {
+    releaseOperation();
+  }
 }
 
-function openApp() {
-  return runtimeGateway.getBrowserTarget();
+async function openApp() {
+  return getBrowserTarget();
 }
 
-function getBrowserTarget() {
-  return runtimeGateway.getBrowserTarget();
+async function getBrowserTarget() {
+  const lease = beginOperation("runtime.openApp");
+  if (lease.error) return { available: false, reason: lease.error };
+  try {
+    return await lease.runtime.getBrowserTarget();
+  } finally {
+    releaseOperation();
+  }
 }
 
-module.exports = { getRegisteredTools, executeTool, cancelTaskApprovals, cancelOwnedExecution, openApp, getBrowserTarget, activityTracker, shutdown: runtimeGateway.shutdown };
+async function shutdown() {
+  transitioning = true;
+  await waitForOperationsToDrain();
+  await runtimeGateway.shutdown();
+}
+
+module.exports = { getRegisteredTools, executeTool, activateWorkspace, cancelTaskApprovals, cancelOwnedExecution, openApp, getBrowserTarget, activityTracker, shutdown };
 

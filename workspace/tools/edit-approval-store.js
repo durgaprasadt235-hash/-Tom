@@ -66,4 +66,10 @@ function resetForTests() {
   approvals.clear();
 }
 
-module.exports = { createApproval, getApproval, consumeApproval, cancelApproval, resetForTests, APPROVAL_TTL_MS };
+function invalidateWorkspaceApprovals() {
+  const invalidated = approvals.size;
+  approvals.clear();
+  return invalidated;
+}
+
+module.exports = { createApproval, getApproval, consumeApproval, cancelApproval, resetForTests, invalidateWorkspaceApprovals, APPROVAL_TTL_MS };

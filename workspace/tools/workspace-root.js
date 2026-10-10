@@ -15,6 +15,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { AsyncLocalStorage } = require('node:async_hooks');
 
 const LEGACY_DEFAULT_ROOT = '/Users/tdurg/Projects/Drop';
 const ENV_KEYS = ['TOM_WORKSPACE_ROOT', 'TOM_PROJECT_ROOT', 'TOM_WORKSPACE'];
@@ -66,6 +67,11 @@ function resolveWorkspaceRoot(options = {}) {
       `TOM workspace root canonical path is unavailable: ${resolved} (source: ${source}).`
     );
   }
+  try {
+    fs.accessSync(canonical, fs.constants.R_OK | fs.constants.X_OK);
+  } catch (_) {
+    throw new Error(`TOM workspace root is not readable: ${canonical} (source: ${source}).`);
+  }
   if (!path.isAbsolute(canonical)) {
     throw new Error(`TOM workspace root canonical path is not absolute: ${canonical} (source: ${source}).`);
   }
@@ -73,37 +79,126 @@ function resolveWorkspaceRoot(options = {}) {
   return { root: canonical, source, configured: Boolean(configured), legacyDefault: LEGACY_DEFAULT_ROOT };
 }
 
-let cachedRoot = null;
-let cachedInfo = null;
+const operationContext = new AsyncLocalStorage();
+let activeContext = null;
+let activationQueue = Promise.resolve();
+let activationCoordinator = null;
+
+function freezeContext(info, generation) {
+  return Object.freeze({
+    root: info.root,
+    canonicalRoot: info.root,
+    name: path.basename(info.root) || 'workspace',
+    source: info.source,
+    configured: info.configured,
+    legacyDefault: info.legacyDefault,
+    generation
+  });
+}
+
+function ensureActiveContext() {
+  if (!activeContext) activeContext = freezeContext(resolveWorkspaceRoot(), 1);
+  return activeContext;
+}
+
+function validateWorkspaceRoot(candidate, source = 'user-selected') {
+  if (typeof candidate !== 'string' || !candidate.trim()) {
+    throw new Error('TOM workspace root must be a non-empty directory path');
+  }
+  const resolved = path.resolve(candidate.trim());
+  let stat;
+  try {
+    stat = fs.statSync(resolved);
+  } catch (_) {
+    throw new Error(`TOM workspace root is not accessible: ${resolved}`);
+  }
+  if (!stat.isDirectory()) {
+    throw new Error(`TOM workspace root is not a directory: ${resolved}`);
+  }
+  let canonical;
+  try {
+    canonical = fs.realpathSync(resolved);
+    fs.accessSync(canonical, fs.constants.R_OK | fs.constants.X_OK);
+  } catch (_) {
+    throw new Error(`TOM workspace root is not readable: ${resolved}`);
+  }
+  if (!path.isAbsolute(canonical)) {
+    throw new Error(`TOM workspace root canonical path is not absolute: ${canonical}`);
+  }
+  return {
+    root: canonical,
+    source,
+    configured: source !== 'user-selected',
+    legacyDefault: LEGACY_DEFAULT_ROOT
+  };
+}
 
 function getWorkspaceRoot() {
-  if (!cachedRoot) {
-    cachedInfo = resolveWorkspaceRoot();
-    cachedRoot = cachedInfo.root;
-  }
-  return cachedRoot;
+  return getOperationWorkspaceContext().root;
 }
 
 function getWorkspaceInfo() {
-  if (!cachedInfo) {
-    cachedInfo = resolveWorkspaceRoot();
-    cachedRoot = cachedInfo.root;
-  }
-  return { ...cachedInfo };
+  const context = getOperationWorkspaceContext();
+  return {
+    root: context.root,
+    source: context.source,
+    configured: context.configured,
+    legacyDefault: context.legacyDefault
+  };
 }
 
 function getWorkspaceName() {
-  const root = getWorkspaceRoot();
-  return path.basename(root) || 'workspace';
+  return getOperationWorkspaceContext().name;
+}
+
+function getWorkspaceContext() {
+  return ensureActiveContext();
+}
+
+function getOperationWorkspaceContext() {
+  return operationContext.getStore() || ensureActiveContext();
+}
+
+function runWithWorkspaceContext(callback, context = getWorkspaceContext()) {
+  if (typeof callback !== 'function') throw new TypeError('Workspace operation callback is required');
+  return operationContext.run(context, callback);
+}
+
+function registerActivationCoordinator(coordinator) {
+  if (typeof coordinator !== 'function') throw new TypeError('Workspace lifecycle coordinator is required');
+  if (activationCoordinator && activationCoordinator !== coordinator) {
+    throw new Error('Workspace lifecycle coordinator is already registered');
+  }
+  activationCoordinator = coordinator;
+}
+
+function activateWorkspace(candidate) {
+  const activation = activationQueue.then(async () => {
+    const validated = validateWorkspaceRoot(candidate);
+    if (!activationCoordinator) throw new Error('Workspace activation lifecycle is unavailable');
+    const previous = ensureActiveContext();
+    const next = freezeContext(validated, previous.generation + 1);
+    await activationCoordinator({ previous, next });
+    activeContext = next;
+    return next;
+  });
+  activationQueue = activation.catch(() => {});
+  return activation;
 }
 
 function _resetWorkspaceRootForTests() {
-  cachedRoot = null;
-  cachedInfo = null;
+  activeContext = null;
+  activationQueue = Promise.resolve();
 }
 
 module.exports = {
   resolveWorkspaceRoot,
+  validateWorkspaceRoot,
+  registerActivationCoordinator,
+  activateWorkspace,
+  getWorkspaceContext,
+  getOperationWorkspaceContext,
+  runWithWorkspaceContext,
   getWorkspaceRoot,
   getWorkspaceInfo,
   getWorkspaceName,

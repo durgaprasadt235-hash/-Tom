@@ -55,6 +55,20 @@ test('invalid and nonexistent workspace roots are rejected clearly', () => {
   }
 });
 
+test('selected symlink workspace roots resolve to one canonical root', () => {
+  const fixture = makeWorkspaceFixture();
+  const link = fixture + '-alias';
+  try {
+    fs.symlinkSync(fixture, link, 'dir');
+    const context = workspaceRootModule.validateWorkspaceRoot(link);
+    assert.equal(context.root, fs.realpathSync(fixture));
+    assert.notEqual(context.root, path.resolve(link));
+  } finally {
+    fs.rmSync(link, { force: true });
+    fs.rmSync(fixture, { recursive: true, force: true });
+  }
+});
+
 test('configured workspace root is contained for reads, traversal, absolute, symlink, and cwd', () => {
   const root = makeWorkspaceFixture();
   const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'tom-outside-'));
@@ -162,6 +176,59 @@ test('workspace identity reports the configured root name', () => {
     else process.env.TOM_WORKSPACE_ROOT = previous;
     resetWorkspaceCache();
     fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('workspace context is canonical and cannot activate without its lifecycle coordinator', async () => {
+  const rootA = makeWorkspaceFixture();
+  const rootB = makeWorkspaceFixture();
+  const previous = process.env.TOM_WORKSPACE_ROOT;
+  process.env.TOM_WORKSPACE_ROOT = rootA;
+  resetWorkspaceCache();
+  try {
+    const initial = workspaceRootModule.getWorkspaceContext();
+    assert.equal(initial.root, fs.realpathSync(rootA));
+    assert.equal(initial.canonicalRoot, initial.root);
+    assert.equal(initial.name, path.basename(initial.root));
+    assert.equal(initial.generation, 1);
+    assert.ok(Object.isFrozen(initial));
+
+    await assert.rejects(workspaceRootModule.activateWorkspace(rootB), /lifecycle is unavailable/);
+    assert.strictEqual(workspaceRootModule.getWorkspaceContext(), initial);
+  } finally {
+    if (previous === undefined) delete process.env.TOM_WORKSPACE_ROOT;
+    else process.env.TOM_WORKSPACE_ROOT = previous;
+    resetWorkspaceCache();
+    for (const root of [rootA, rootB]) fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('failed validation preserves context and operation snapshots never retarget', async () => {
+  const rootA = makeWorkspaceFixture();
+  const rootB = makeWorkspaceFixture();
+  const previous = process.env.TOM_WORKSPACE_ROOT;
+  process.env.TOM_WORKSPACE_ROOT = rootA;
+  resetWorkspaceCache();
+  try {
+    const activeA = workspaceRootModule.getWorkspaceContext();
+    const fileCandidate = path.join(rootA, 'hello.txt');
+    await assert.rejects(workspaceRootModule.activateWorkspace(fileCandidate, async () => {}), /not a directory/);
+    await assert.rejects(workspaceRootModule.activateWorkspace(path.join(rootA, 'missing'), async () => {}), /not accessible/);
+    assert.strictEqual(workspaceRootModule.getWorkspaceContext(), activeA);
+
+    const requestRoot = await workspaceRootModule.runWithWorkspaceContext(
+      () => workspaceRootModule.getWorkspaceRoot(), activeA
+    );
+    assert.equal(requestRoot, fs.realpathSync(rootA));
+    assert.strictEqual(workspaceRootModule.getWorkspaceContext(), activeA);
+    await assert.rejects(workspaceRootModule.activateWorkspace(rootB), /lifecycle is unavailable/);
+    assert.strictEqual(workspaceRootModule.getWorkspaceContext(), activeA);
+  } finally {
+    if (previous === undefined) delete process.env.TOM_WORKSPACE_ROOT;
+    else process.env.TOM_WORKSPACE_ROOT = previous;
+    resetWorkspaceCache();
+    fs.rmSync(rootA, { recursive: true, force: true });
+    fs.rmSync(rootB, { recursive: true, force: true });
   }
 });
 

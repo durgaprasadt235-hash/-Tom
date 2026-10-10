@@ -4,7 +4,7 @@
 // escape to the model)
 //
 // Real server.js child process, real HTTP /chat, real approval IDs, a
-// counting model stub, and a REAL DROP dev-server spawn on a free fixture
+// counting model stub, and a REAL temporary dev-server spawn on a free fixture
 // port (TOM_RUNTIME_WEB_PORT) — no mocks of gateway/controller/supervisor.
 //
 // Proves, from clean processes:
@@ -30,8 +30,22 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const WORKSPACE = path.join(__dirname, '..');
-const DROP_ROOT = '/Users/tdurg/Projects/Drop';
+const previousWorkspaceRoot = process.env.TOM_WORKSPACE_ROOT;
+const fixtureParent = fs.mkdtempSync(path.join(os.tmpdir(), 'tom-approval-lifecycle-'));
+const DROP_ROOT = path.join(fixtureParent, 'Drop');
 const WEB_ROOT = path.join(DROP_ROOT, 'web');
+fs.mkdirSync(WEB_ROOT, { recursive: true });
+fs.writeFileSync(path.join(WEB_ROOT, 'package.json'), JSON.stringify({ scripts: { dev: 'node fixture-dev-server.cjs' } }));
+fs.writeFileSync(path.join(WEB_ROOT, 'fixture-dev-server.cjs'), [
+  "const http = require('node:http');",
+  "const args = process.argv.slice(2);",
+  "const portIndex = args.indexOf('--port');",
+  "const port = Number(args[portIndex + 1]);",
+  "const server = http.createServer((_req, res) => res.end('fixture ready'));",
+  "server.listen(port, '127.0.0.1');",
+  "process.on('SIGTERM', () => server.close(() => process.exit(0)));"
+].join('\n'));
+process.env.TOM_WORKSPACE_ROOT = DROP_ROOT;
 const LSOF = ['/usr/sbin/lsof', '/usr/bin/lsof'].find((file) => fs.existsSync(file)) || '/usr/sbin/lsof';
 const attachmentDir = path.join(os.tmpdir(), 'tom-lifecycle-attachments-' + process.pid);
 
@@ -129,8 +143,8 @@ async function listenerCount(port) {
 
 before(async () => {
   const packageJson = JSON.parse(fs.readFileSync(path.join(WEB_ROOT, 'package.json'), 'utf8'));
-  assert.equal(packageJson.scripts && packageJson.scripts.dev, 'vinext dev',
-    'fixture must expose the expected real dev command');
+  assert.equal(packageJson.scripts && packageJson.scripts.dev, 'node fixture-dev-server.cjs',
+    'fixture must expose the isolated dev command');
   devPort = await freePort();
   assert.equal(await listenerCount(devPort), 0, 'managed fixture port starts free');
 
@@ -159,6 +173,9 @@ after(async () => {
   }
   if (stub) await new Promise((resolve) => stub.close(resolve));
   fs.rmSync(attachmentDir, { recursive: true, force: true });
+  fs.rmSync(fixtureParent, { recursive: true, force: true });
+  if (previousWorkspaceRoot === undefined) delete process.env.TOM_WORKSPACE_ROOT;
+  else process.env.TOM_WORKSPACE_ROOT = previousWorkspaceRoot;
   assert.equal(await listenerCount(devPort), 0, 'no managed listener survives TOM');
 });
 

@@ -92,11 +92,12 @@ function createTaskStore({ now = () => Date.now(), maxSessions = MAX_SESSIONS } 
     return session;
   }
 
-  function create({ label = null, taskId = null } = {}) {
+  function create({ label = null, taskId = null, workspaceGeneration = null } = {}) {
     prune();
     const id = taskId || crypto.randomUUID();
     if (sessions.has(id)) return sessions.get(id);
     const session = { taskId: id, label: typeof label === 'string' && label.trim() ? label.trim().slice(0, 120) : null,
+      workspaceGeneration: Number.isSafeInteger(workspaceGeneration) ? workspaceGeneration : null,
       state: 'IDLE', revision: 1, instruction: null, instructions: [], cancelledApprovals: [],
       ownedExecutions: [], pendingApproval: null, lastError: null, createdAt: stamp(), updatedAt: stamp(), events: [] };
     record(session, 'created');
@@ -241,11 +242,15 @@ function createTaskStore({ now = () => Date.now(), maxSessions = MAX_SESSIONS } 
     const session = get(taskId);
     return session ? session.revision : null;
   }
+  function isBoundToWorkspace(taskId, generation) {
+    const session = get(taskId);
+    return Boolean(session && Number.isSafeInteger(generation) && session.workspaceGeneration === generation);
+  }
   function resetForTests() { sessions.clear(); }
 
   return { STATES, TRANSITIONS, create, get, view: (id) => view(get(id)), setInstruction, editInstruction,
     beginPlanning, waitForApproval, complete, fail, pause, resume, stop, noteCancelledApproval,
-    noteOwnedExecution, canInitiateAction, authorityRevision, resetForTests };
+    noteOwnedExecution, canInitiateAction, authorityRevision, isBoundToWorkspace, resetForTests };
 }
 
 module.exports = { createTaskStore, STATES, TRANSITIONS, ACTIONABLE, TERMINAL };

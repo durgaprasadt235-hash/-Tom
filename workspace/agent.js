@@ -2,21 +2,13 @@ const fs = require("fs");
 const path = require("path");
 const { getWorkspaceRoot, getWorkspaceName } = require("./tools/workspace-root");
 
-// Portable single-project workspace root. Resolved once per process from
-// TOM_WORKSPACE_ROOT (preferred), TOM_PROJECT_ROOT / TOM_WORKSPACE aliases,
-// or the intentionally retained legacy default. Validation (exists, is a
-// directory, canonical realpath) happens inside workspace-root.js; any
-// misconfiguration fails fast here at require time rather than silently
-// operating on an unknown directory.
+// All project operations resolve through the active workspace context.
 function workspaceRoot() {
   return getWorkspaceRoot();
 }
 
 // Legacy alias preserved for compatibility with existing call sites and
-// tests. Prefer workspaceRoot()/getWorkspaceRoot() in new code. The exported
-// DROP_ROOT value is a snapshot from require time; workspaceRoot() always
-// reflects the configured canonical root.
-const DROP_ROOT = getWorkspaceRoot();
+// tests. Both exports below remain live views, not require-time snapshots.
 
 // --------------------------------------------------
 // SECURITY CONFIGURATION
@@ -561,8 +553,6 @@ function decrementActiveRequests() {
 // --------------------------------------------------
 
 module.exports = {
-  DROP_ROOT,
-  WORKSPACE_ROOT: DROP_ROOT,
   workspaceRoot,
   getWorkspaceRoot,
   getWorkspaceName,
@@ -579,3 +569,8 @@ module.exports = {
   incrementActiveRequests,
   decrementActiveRequests
 };
+
+Object.defineProperties(module.exports, {
+  DROP_ROOT: { enumerable: true, get: getWorkspaceRoot },
+  WORKSPACE_ROOT: { enumerable: true, get: getWorkspaceRoot }
+});
