@@ -382,3 +382,45 @@ test('workspace.discover is registered read-only and runs without arguments', as
 });
 
 });
+
+
+// TOM_MULTI_FILE_INSPECTION_REGRESSION
+test('multi-file inspection schedules all explicit files', () => {
+  const { createExecutionPlan } = require('../tools/chat-tool-planner');
+
+  const plan = createExecutionPlan(`
+    Inspect these files:
+    frontend/src/app/globals.css
+    frontend/src/app/layout.tsx
+    frontend/src/app/page.tsx
+  `);
+
+  const paths = plan.steps
+    .filter(step => step.tool === 'vscode.file.read')
+    .map(step => step.args.path);
+
+  assert.deepEqual(paths, [
+    'frontend/src/app/globals.css',
+    'frontend/src/app/layout.tsx',
+    'frontend/src/app/page.tsx'
+  ]);
+});
+
+test('multi-file inspection deduplicates repeated paths', () => {
+  const { createExecutionPlan } = require('../tools/chat-tool-planner');
+
+  const plan = createExecutionPlan(`
+    Inspect frontend/src/app/globals.css
+    and frontend/src/app/layout.tsx
+    and frontend/src/app/globals.css again.
+  `);
+
+  const paths = plan.steps
+    .filter(step => step.tool === 'vscode.file.read')
+    .map(step => step.args.path);
+
+  assert.deepEqual(paths, [
+    'frontend/src/app/globals.css',
+    'frontend/src/app/layout.tsx'
+  ]);
+});

@@ -128,7 +128,9 @@
 
       <div class="project-selector">
         <strong>Tom Workspace</strong>
-        <span>Project: DROP</span>
+        <select id="projectSelector" aria-label="Select registered project">
+          <option value="">No registered project selected</option>
+        </select>
       </div>
 
       <div class="global-status" id="globalStatus" role="status" aria-live="polite" title="Workspace health">
@@ -153,7 +155,7 @@
       </div>
     </header>
 
-    <section id="home" class="page active">
+    <section id="home" class="page active" data-context-page="home">
       <div class="home-dashboard">
         <section class="home-tom-note">
           <span class="tom-orb large" aria-hidden="true"></span>
@@ -235,102 +237,242 @@
       </div>
     </section>
 
-    <section id="command" class="page">
-      <div class="tom-work-surface">
-        <div class="tom-header center-chat-header">
-          <span class="tom-symbol" aria-hidden="true">T</span>
-          <div class="tom-heading">
-            <strong class="tom-title">Command</strong>
-            <span class="tom-context" id="tomContext">Project: Drop</span>
-          </div>
-          <button class="tom-text-button" id="tomNewChat" type="button">New chat</button>
-          <button class="tom-icon-button" id="tomHistoryToggle" type="button" aria-label="Toggle conversation history" aria-expanded="false" title="Conversation history">◷</button>
-        </div>
-
-        <section class="tom-history" id="tomHistory" aria-label="Conversation history" aria-hidden="true">
-          <div class="tom-history-header">
-            <div>
-              <strong>Conversations</strong>
-              <span>Recent chats on this device</span>
-            </div>
-            <button class="tom-icon-button" id="tomHistoryClose" type="button" aria-label="Close conversation history" title="Close">×</button>
-          </div>
-          <div class="tom-history-list" id="tomHistoryList"></div>
-        </section>
-
-        <section class="tom-chat-shell" aria-label="Tom chat">
-          <div class="tom-quick-actions" id="tomActions">
-            <button class="quick-actions-toggle" id="quickActionsToggle" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="quickActionsMenu">Quick Actions <span class="quick-actions-caret" aria-hidden="true">▾</span></button>
-            <div class="quick-actions-menu" id="quickActionsMenu" role="menu" aria-label="Quick actions" hidden>
-              <div class="quick-actions-group">
-                <div class="quick-actions-group-title">Project</div>
-                <button type="button" role="menuitem" data-action="chat" data-prompt="Show my tasks for today.">Show my tasks for today</button>
-                <button type="button" role="menuitem" data-action="chat" data-prompt="Check workspace health and summarize the current status.">Check workspace health</button>
-                <button type="button" role="menuitem" data-action="chat" data-prompt="Check the pipeline status and summarize the current state.">Check pipeline status</button>
-                <button type="button" role="menuitem" data-action="chat" data-prompt="Find the relevant project documentation for this workspace.">Find project documentation</button>
-                <button type="button" role="menuitem" data-action="chat" data-prompt="Explain the project architecture based on the available project files.">Explain project architecture</button>
-                <button type="button" role="menuitem" data-action="chat" data-prompt="Search the project and summarize the relevant files you find.">Search project</button>
-              </div>
-              <div class="quick-actions-group">
-                <div class="quick-actions-group-title">Code</div>
-                <button type="button" role="menuitem" data-action="file" data-question="Analyze this file and explain what it does, its key responsibilities, and anything important to know.">Analyze current file</button>
-                <button type="button" role="menuitem" data-action="file" data-question="Summarize this file concisely.">Summarize current file</button>
-                <button type="button" role="menuitem" data-action="file" data-question="Explain the selected code in this file.">Explain selected code</button>
-                <button type="button" role="menuitem" data-action="file" data-question="Find files in the project related to this file and explain how they relate.">Find related files</button>
-                <button type="button" role="menuitem" data-action="file" data-question="Trace the main function or functions in this file and describe the execution flow.">Trace this function</button>
-                <button type="button" role="menuitem" data-action="file" data-question="List the dependencies used by this file and what each is used for.">Find dependencies</button>
-                <button type="button" role="menuitem" data-action="file" data-question="Find the API endpoints defined or used in this file.">Find API endpoints</button>
-                <button type="button" role="menuitem" data-action="file" data-question="Review this code for correctness, risks, and improvements.">Review code</button>
-              </div>
-              <div class="quick-actions-group">
-                <div class="quick-actions-group-title">Debug</div>
-                <button type="button" role="menuitem" data-action="chat" data-prompt="Help me explain an error I am seeing and how to investigate it.">Explain an error</button>
-                <button type="button" role="menuitem" data-action="file" data-question="Find potential bugs or edge cases in this file.">Find potential bugs</button>
-                <button type="button" role="menuitem" data-action="chat" data-prompt="Help me trace an issue in this project. What details do you need from me?">Trace an issue</button>
-              </div>
-              <div class="quick-actions-group">
-                <div class="quick-actions-group-title">Operations</div>
-                <button type="button" role="menuitem" data-action="chat" data-prompt="Check the recent changes in this project and summarize them.">Check recent changes</button>
-                <button type="button" role="menuitem" data-action="chat" data-prompt="Suggest the next steps for this project.">Suggest next steps</button>
-              </div>
-            </div>
-          </div>
-
-          <div class="tom-messages" id="tomMessages" aria-live="polite"></div>
-          <div class="tom-composer-status" id="tomResponse">Tom is ready.</div>
-
-          <form class="tom-composer" id="tomComposer">
-            <div class="tom-context-chips" id="tomContextChips" hidden></div>
-            <div class="tom-attachment-list" id="tomAttachmentList" hidden aria-label="Attached files"></div>
-            <div class="composer-box">
-              <textarea id="tomInput" rows="2" placeholder="Ask Tom about your project..." aria-label="Message Tom"></textarea>
-              <div class="composer-bottom-row">
-                <div class="composer-primary-actions">
-                  <input type="file" id="tomAttachInput" multiple hidden
-                    accept=".txt,.md,.json,.csv,.tsv,.log,.yaml,.yml,.js,.jsx,.ts,.tsx,.py,.html,.css,.sql,.xml,.ini" />
-                  <button type="button" class="composer-icon-button" id="tomAttachButton" title="Attach data files (max 5 × 1 MB)" aria-label="Attach files"><span aria-hidden="true">＋</span></button>
-                  <span class="composer-inline-status" id="tomTaskStatus" role="status">Ready</span>
-                </div>
-                <div class="composer-send-actions">
-                  <a class="composer-icon-button composer-open-app" id="tomOpenApp" target="_blank" rel="noopener noreferrer" hidden aria-label="Open managed app" title="Open app"></a>
-                  <span class="composer-task-controls" id="tomTaskControls" hidden>
-                    <button type="button" class="composer-icon-button composer-pause" id="tomPauseButton" hidden aria-label="Pause Tom" title="Pause"><span aria-hidden="true">Ⅱ</span></button>
-                    <button type="button" class="composer-icon-button composer-resume" id="tomResumeButton" hidden aria-label="Resume Tom" title="Resume"><span aria-hidden="true">▶</span></button>
-                    <button type="button" class="composer-icon-button composer-stop" id="tomStopButton" hidden aria-label="Stop Tom" title="Stop"><span aria-hidden="true">■</span></button>
-                  </span>
-                  <button type="button" class="composer-icon-button composer-mic" id="tomVoiceButton" hidden title="Voice input" aria-pressed="false" aria-label="Start voice input"><span aria-hidden="true">◉</span></button>
-                  <button id="tomSendButton" class="composer-send-button" type="submit" disabled aria-label="Send message" title="Send"><span aria-hidden="true">↑</span></button>
-                </div>
-              </div>
-              <span class="composer-voice-notice" id="tomVoiceNotice" role="status" hidden></span>
-            </div>
-            <div class="composer-footer-row">
-              <span class="composer-hint">Enter to send · Shift+Enter for a new line</span>
-            </div>
-          </form>
-        </section>
       </div>
     </section>
+
+            <section id="command" class="page">
+          <div class="command-workbench">
+
+            <!-- LEFT WORKBENCH: Explorer over Task Intelligence -->
+            <div class="command-column command-column-left">
+
+              <section class="command-panel command-explorer" aria-label="Explorer">
+                <header class="command-panel-header">
+                  <h2 class="command-panel-title">Explorer</h2>
+                  <div class="command-panel-actions">
+                    <button class="command-icon-control" type="button" disabled title="New file requires a project" aria-label="New file"><span aria-hidden="true">+</span></button>
+                    <button class="command-icon-control" id="commandExplorerRefresh" type="button" disabled title="Refresh Explorer" aria-label="Refresh Explorer"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M16 8a6.2 6.2 0 0 0-10.8-2L3 8M3 4v4h4M4 12a6.2 6.2 0 0 0 10.8 2L17 12m0 4v-4h-4"/></svg></button>
+                    <button class="command-icon-control" id="commandExplorerMenuButton" type="button" title="More explorer actions" aria-label="More explorer actions" aria-haspopup="menu" aria-expanded="false" aria-controls="commandExplorerMenu"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="4" cy="10" r="1"/><circle cx="10" cy="10" r="1"/><circle cx="16" cy="10" r="1"/></svg></button>
+                  </div>
+                </header>
+                <div class="command-explorer-menu" id="commandExplorerMenu" role="menu" aria-label="Explorer actions" hidden>
+                  <div class="command-explorer-menu-info">
+                    <span>Current Project</span>
+                    <strong id="commandExplorerCurrentProject">No project selected</strong>
+                  </div>
+                  <div class="command-explorer-menu-info">
+                    <span>Local Workspace</span>
+                    <span id="commandExplorerWorkspaceInfo">No local workspace selected</span>
+                  </div>
+                  <button type="button" role="menuitem" data-explorer-action="open">Open Project</button>
+                  <button type="button" role="menuitem" data-explorer-action="switch">Switch Project</button>
+                  <button type="button" role="menuitem" data-explorer-action="refresh">Refresh Explorer</button>
+                </div>
+                <div class="command-panel-body command-empty" id="commandExplorerEmpty">
+                  <svg class="command-empty-icon" viewBox="0 0 48 48" aria-hidden="true"><path d="M5 13.5h14l4 4h20v21H5z"/><path d="M5 17.5h38l-4 21H9z"/></svg>
+                  <strong class="command-empty-title">No project open</strong>
+                  <p class="command-empty-text">Open a project folder to view files and start working.</p>
+                  <button class="command-primary-action" id="commandOpenProject" type="button">Open Project</button>
+                  <p class="command-explorer-status" id="commandExplorerStatus" role="status" hidden></p>
+                </div>
+                <div class="command-panel-body command-explorer-connected" id="commandExplorerConnected" hidden>
+                  <!-- E1.2 STEP 6: the root row plus the project's ROOT-LEVEL
+                       rows from GET /project; folder rows expand lazily
+                       through the governed workspace.list tool. -->
+                  <p class="command-explorer-status" id="commandExplorerStatusConnected" role="status" hidden></p>
+                  <div class="command-explorer-tree" id="commandExplorerTree" hidden></div>
+                  <div class="command-explorer-files" id="commandExplorerFiles" role="tree" aria-label="Project files"></div>
+                </div>
+              </section>
+
+              <div class="command-splitter command-splitter-horizontal" role="separator" aria-orientation="horizontal" aria-label="Resize Explorer and Task Intelligence" tabindex="0" aria-valuemin="160" aria-valuemax="80" aria-valuenow="45"></div>
+
+              <section class="command-panel command-task-intelligence" aria-label="Task intelligence">
+                <header class="command-panel-header">
+                  <div class="command-panel-heading">
+                    <h2 class="command-panel-title">Task Intelligence</h2>
+                    <span class="command-panel-subtitle">Current task context</span>
+                  </div>
+                  <button class="command-icon-control" type="button" disabled title="Task intelligence collapse follows this panel" aria-label="Collapse task intelligence"><span aria-hidden="true">&#8964;</span></button>
+                </header>
+
+                <section class="tom-intelligence" aria-label="Task intelligence views">
+                  <div class="intelligence-tab-row" role="tablist" aria-label="Task intelligence views">
+                    <button class="intelligence-tab active" type="button" role="tab" aria-selected="true" data-tab="plan">PLAN</button>
+                    <button class="intelligence-tab" type="button" role="tab" aria-selected="false" data-tab="evidence">EVIDENCE</button>
+                    <button class="intelligence-tab" type="button" role="tab" aria-selected="false" data-tab="tools">TOOLS</button>
+                  </div>
+                  <div class="intelligence-panel active" role="tabpanel" data-panel="plan" id="planPanel"><div class="intelligence-empty">No execution plan for this task yet.</div></div>
+                  <div class="intelligence-panel" role="tabpanel" data-panel="evidence"><div class="intelligence-empty">No evidence is available for this conversation.</div></div>
+                  <div class="intelligence-panel" role="tabpanel" data-panel="tools"><div class="intelligence-empty">No tool activity is available for this conversation.</div></div>
+                </section>
+
+                <div class="command-task-groups">
+                  <section class="context-group"><h2>Task</h2><dl class="context-list"><div><dt>Status</dt><dd id="ctxCommandTask">No active task</dd></div><div><dt>Project</dt><dd id="ctxCommandProject">Not reported</dd></div><div><dt>Provider</dt><dd id="ctxCommandProvider">Not reported</dd></div></dl></section>
+                  <section class="context-group"><h2>Workspace</h2><dl class="context-list"><div><dt>Root</dt><dd id="ctxCommandRoot">Not loaded</dd></div><div><dt>Git branch</dt><dd id="ctxCommandGitBranch">Not checked</dd></div></dl></section>
+                  <section class="context-group"><h2>Connections</h2><p class="context-empty">Connection details are available in Connections.</p></section>
+                  <section class="context-group"><h2>Runtime</h2><p class="context-empty">No runtime evidence for this task.</p></section>
+                  <section class="context-group"><h2>Recent activity</h2><p class="context-empty">No unified audit-event feed is available.</p></section>
+                </div>
+              </section>
+
+            </div>
+
+            <div class="command-splitter command-splitter-vertical" role="separator" aria-orientation="vertical" aria-label="Resize Explorer and Editor" tabindex="0" aria-valuemin="170" aria-valuemax="70" aria-valuenow="21"></div>
+    <!-- CENTER WORKSPACE: Editor over Terminal -->
+            <div class="command-column command-column-center">
+
+              <section class="command-panel command-editor" aria-label="Editor">
+                <div class="command-tabstrip">
+                  <span class="command-tab command-tab-active"><svg class="command-tab-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 2.5h7l5 5v10H4z"/><path d="M11 2.5v5h5M7 11h6M7 14h6"/></svg><span id="commandEditorTabName">sample.js</span></span>
+                  <button class="command-icon-control" type="button" disabled title="Closing a tab requires an open file" aria-label="Close tab"><span aria-hidden="true">&times;</span></button>
+                  <button class="command-icon-control" type="button" disabled title="New tab requires an open file" aria-label="New tab"><span aria-hidden="true">+</span></button>
+                  <span class="command-tabstrip-spacer"></span>
+                  <button class="command-icon-control" type="button" disabled title="Split editor is not available yet" aria-label="Split editor"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="3" width="15" height="14" rx="1.5"/><path d="M10 3v14"/></svg></button>
+                  <button class="command-icon-control" type="button" disabled title="Editor layout options are not available yet" aria-label="Editor layout"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="3" width="15" height="14" rx="1.5"/><path d="M2.5 7h15M7 7v10"/></svg></button>
+                </div>
+                <div class="command-panel-body command-editor-body">
+                  <div id="commandEditor" class="command-editor-host" aria-label="Code editor"></div>
+                  <p id="commandEditorStatus" class="command-editor-status" role="alert" hidden></p>
+                </div>
+              </section>
+
+              <div class="command-splitter command-splitter-horizontal" role="separator" aria-orientation="horizontal" aria-label="Resize Editor and Terminal" tabindex="0" aria-valuemin="180" aria-valuemax="80" aria-valuenow="64"></div>
+
+              <section class="command-panel command-terminal" aria-label="Terminal">
+                <div class="command-tabstrip" role="tablist" aria-label="Terminal views">
+                  <button class="command-tab command-tab-active" type="button" role="tab" aria-selected="true" data-terminal-tab="terminal">Terminal</button>
+                  <button class="command-tab" type="button" role="tab" aria-selected="false" data-terminal-tab="output">Output</button>
+                  <button class="command-tab" type="button" role="tab" aria-selected="false" data-terminal-tab="logs">Logs</button>
+                  <span class="command-tabstrip-spacer"></span>
+                  <button class="command-icon-control" type="button" disabled title="New terminal requires a project" aria-label="New terminal"><span aria-hidden="true">+</span></button>
+                </div>
+                <div class="command-panel-body command-empty">
+                  <svg class="command-empty-icon" viewBox="0 0 48 48" aria-hidden="true"><rect x="5" y="8" width="38" height="32" rx="3"/><path d="m13 19 7 6-7 6M25 32h10"/></svg>
+                  <strong class="command-empty-title">Open a project to use the terminal</strong>
+                  <p class="command-empty-text">The terminal will run in the selected project workspace.</p>
+                </div>
+              </section>
+
+            </div>
+
+            <div class="command-splitter command-splitter-vertical" role="separator" aria-orientation="vertical" aria-label="Resize Editor and Chat" tabindex="0" aria-valuemin="470" aria-valuemax="70" aria-valuenow="71"></div>
+
+            <!-- RIGHT COLUMN: TOM chat (keeps the existing chat surface) -->
+            <div class="command-column command-column-chat tom-work-surface">
+              <section class="command-panel command-chat" aria-label="Tom chat panel">
+                <header class="command-panel-header">
+                  <h2 class="command-panel-title">Chat</h2>
+                  <span class="command-chat-provider" id="commandChatProvider">Provider not configured</span>
+                  <div class="command-panel-actions">
+                    <button class="command-icon-control" id="tomHistoryToggle" type="button" aria-label="Toggle conversation history" aria-expanded="false" title="Conversation history"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5v4h4M4 9a7 7 0 1 1 1 5M10 6v4l3 2"/></svg></button>
+                    <button class="command-icon-control" type="button" disabled title="Chat settings are unavailable in this phase" aria-label="Chat settings"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8 2.5h4l.5 2a6 6 0 0 1 1.4.8l2-.6 2 3.5-1.5 1.4v1.7l1.5 1.4-2 3.5-2-.6a6 6 0 0 1-1.4.8l-.5 2H8l-.5-2a6 6 0 0 1-1.4-.8l-2 .6-2-3.5 1.5-1.4v-1.7L2.1 8.2l2-3.5 2 .6a6 6 0 0 1 1.4-.8z"/><circle cx="10" cy="10.5" r="2.5"/></svg></button>
+                    <div class="tom-quick-actions" id="tomActions">
+                      <button class="command-icon-control" id="quickActionsToggle" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="quickActionsMenu" aria-label="More chat actions" title="More chat actions"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="4" cy="10" r="1"/><circle cx="10" cy="10" r="1"/><circle cx="16" cy="10" r="1"/></svg></button>
+                      <div class="quick-actions-menu" id="quickActionsMenu" role="menu" aria-label="Quick actions" hidden>
+                        <div class="quick-actions-group">
+                          <div class="quick-actions-group-title">Project</div>
+                          <button type="button" role="menuitem" data-action="chat" data-prompt="Show my tasks for today.">Show my tasks for today</button>
+                          <button type="button" role="menuitem" data-action="chat" data-prompt="Check workspace health and summarize the current status.">Check workspace health</button>
+                          <button type="button" role="menuitem" data-action="chat" data-prompt="Check the pipeline status and summarize the current state.">Check pipeline status</button>
+                          <button type="button" role="menuitem" data-action="chat" data-prompt="Find the relevant project documentation for this workspace.">Find project documentation</button>
+                          <button type="button" role="menuitem" data-action="chat" data-prompt="Explain the project architecture based on the available project files.">Explain project architecture</button>
+                          <button type="button" role="menuitem" data-action="chat" data-prompt="Search the project and summarize the relevant files you find.">Search project</button>
+                        </div>
+                        <div class="quick-actions-group">
+                          <div class="quick-actions-group-title">Code</div>
+                          <button type="button" role="menuitem" data-action="file" data-question="Analyze this file and explain what it does, its key responsibilities, and anything important to know.">Analyze current file</button>
+                          <button type="button" role="menuitem" data-action="file" data-question="Summarize this file concisely.">Summarize current file</button>
+                          <button type="button" role="menuitem" data-action="file" data-question="Explain the selected code in this file.">Explain selected code</button>
+                          <button type="button" role="menuitem" data-action="file" data-question="Find files in the project related to this file and explain how they relate.">Find related files</button>
+                          <button type="button" role="menuitem" data-action="file" data-question="Trace the main function or functions in this file and describe the execution flow.">Trace this function</button>
+                          <button type="button" role="menuitem" data-action="file" data-question="List the dependencies used by this file and what each is used for.">Find dependencies</button>
+                          <button type="button" role="menuitem" data-action="file" data-question="Find the API endpoints defined or used in this file.">Find API endpoints</button>
+                          <button type="button" role="menuitem" data-action="file" data-question="Review this code for correctness, risks, and improvements.">Review code</button>
+                        </div>
+                        <div class="quick-actions-group">
+                          <div class="quick-actions-group-title">Debug</div>
+                          <button type="button" role="menuitem" data-action="chat" data-prompt="Help me explain an error I am seeing and how to investigate it.">Explain an error</button>
+                          <button type="button" role="menuitem" data-action="file" data-question="Find potential bugs or edge cases in this file.">Find potential bugs</button>
+                          <button type="button" role="menuitem" data-action="chat" data-prompt="Help me trace an issue in this project. What details do you need from me?">Trace an issue</button>
+                        </div>
+                        <div class="quick-actions-group">
+                          <div class="quick-actions-group-title">Operations</div>
+                          <button type="button" role="menuitem" data-action="chat" data-prompt="Check the recent changes in this project and summarize them.">Check recent changes</button>
+                          <button type="button" role="menuitem" data-action="chat" data-prompt="Suggest the next steps for this project.">Suggest next steps</button>
+                        </div>
+                      </div>
+                    </div>
+                    <button class="command-icon-control command-new-chat" id="tomNewChat" type="button" aria-label="New chat" title="New chat"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12"/></svg></button>
+                  </div>
+                </header>
+
+                <p class="command-chat-context" id="tomContext">Chat with Tom about the active project</p>
+
+                <section class="command-chat-welcome" id="commandChatWelcome">
+                  <span class="tom-orb command-welcome-orb" aria-hidden="true"></span>
+                  <strong class="command-chat-welcome-name">Tom</strong>
+                  <span class="command-chat-welcome-provider" id="commandChatWelcomeProvider" hidden></span>
+                  <p class="command-chat-welcome-prompt">How can I help you today?</p>
+                  <div class="command-quick-actions" id="commandQuickActions">
+                    <button type="button" class="command-quick-action" data-chat-prefill="Explain this code."><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 2.5h8l4 4v11H4zM12 2.5v4h4M7 11h6M7 14h4"/></svg><span>Explain this code</span></button>
+                    <button type="button" class="command-quick-action" data-chat-prefill="Debug this issue."><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 7h6v8H7zM10 4v3M4 9h3M13 9h3M4 14h3M13 14h3M6 17l2-2M14 17l-2-2"/></svg><span>Debug issue</span></button>
+                    <button type="button" class="command-quick-action" data-chat-prefill="Run a command."><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m4 5 5 5-5 5M11 15h5"/></svg><span>Run a command</span></button>
+                    <button type="button" class="command-quick-action" data-chat-prefill="Plan a task."><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3h10v14H5zM8 7h4M8 10h4M8 13h2"/></svg><span>Plan a task</span></button>
+                  </div>
+                </section>
+
+                <section class="tom-history" id="tomHistory" aria-label="Conversation history" aria-hidden="true" hidden>
+                  <div class="tom-history-header">
+                    <div>
+                      <strong>Conversations</strong>
+                      <span>Recent chats on this device</span>
+                    </div>
+                    <button class="tom-icon-button" id="tomHistoryClose" type="button" aria-label="Close conversation history" title="Close">&times;</button>
+                  </div>
+                  <div class="tom-history-list" id="tomHistoryList"></div>
+                </section>
+
+                <section class="tom-chat-shell" aria-label="Tom chat">
+              <div class="tom-messages" id="tomMessages" aria-live="polite"></div>
+              <div class="tom-composer-status" id="tomResponse">Tom is ready.</div>
+
+              <form class="tom-composer" id="tomComposer">
+                <div class="tom-context-chips" id="tomContextChips" hidden></div>
+                <div class="tom-attachment-list" id="tomAttachmentList" hidden aria-label="Attached files"></div>
+                <div class="composer-box">
+                  <textarea id="tomInput" rows="3" placeholder="Type a message..." aria-label="Message Tom"></textarea>
+                  <div class="composer-bottom-row">
+                    <div class="composer-primary-actions">
+                      <input type="file" id="tomAttachInput" multiple hidden
+                        accept=".txt,.md,.json,.csv,.tsv,.log,.yaml,.yml,.js,.jsx,.ts,.tsx,.py,.html,.css,.sql,.xml,.ini" />
+                      <button type="button" class="composer-icon-button" id="tomAttachButton" title="Attach data files (max 5 × 1 MB)" aria-label="Attach files"><span aria-hidden="true">＋</span></button>
+                      <button type="button" class="composer-icon-button" disabled title="Code context is not available in this phase" aria-label="Add code context"><span aria-hidden="true">&lt;/&gt;</span></button>
+                      <button type="button" class="composer-icon-button" disabled title="Image context is not available in this phase" aria-label="Add image"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="4" width="15" height="12" rx="2"/><circle cx="7" cy="8" r="1.5"/><path d="m4 14 4-3 3 2 2-2 3 3"/></svg></button>
+                      <span class="composer-inline-status" id="tomTaskStatus" role="status">Ready</span>
+                    </div>
+                    <div class="composer-send-actions">
+                      <a class="composer-icon-button composer-open-app" id="tomOpenApp" target="_blank" rel="noopener noreferrer" hidden aria-label="Open managed app" title="Open app"></a>
+                      <span class="composer-task-controls" id="tomTaskControls" hidden>
+                        <button type="button" class="composer-icon-button composer-pause" id="tomPauseButton" hidden aria-label="Pause Tom" title="Pause"><span aria-hidden="true">Ⅱ</span></button>
+                        <button type="button" class="composer-icon-button composer-resume" id="tomResumeButton" hidden aria-label="Resume Tom" title="Resume"><span aria-hidden="true">▶</span></button>
+                        <button type="button" class="composer-icon-button composer-stop" id="tomStopButton" hidden aria-label="Stop Tom" title="Stop"><span aria-hidden="true">■</span></button>
+                      </span>
+                      <button type="button" class="composer-icon-button composer-mic" id="tomVoiceButton" hidden title="Voice input" aria-pressed="false" aria-label="Start voice input"><span aria-hidden="true">◉</span></button>
+                      <button id="tomSendButton" class="composer-send-button" type="submit" disabled aria-label="Send message" title="Send"><span aria-hidden="true">↑</span><span class="composer-send-label">Send</span></button>
+                    </div>
+                  </div>
+                  <span class="composer-voice-notice" id="tomVoiceNotice" role="status" hidden></span>
+                </div>
+                <div class="composer-footer-row">
+                  <span class="composer-hint">Enter to send · Shift+Enter for a new line</span>
+                </div>
+              </form>
+              </section>
+            </section>
+          </div>
+        </div>
+        </section>
 
 
     <section id="work" class="page">
@@ -345,7 +487,7 @@
       <div class="empty-page"><span class="empty-page-label">Workspace</span><h1>Workflows</h1><p>No workflows are available.</p></div>
     </section>
 
-    <section id="runtime" class="page">
+    <section id="runtime" class="page" data-context-page="runtime">
       <div class="empty-page"><span class="empty-page-label">Operations</span><h1>Runtime</h1><p>No runtime data is available.</p></div>
     </section>
 
@@ -357,7 +499,7 @@
       <div class="empty-page"><span class="empty-page-label">Operations</span><h1>Metrics</h1><p>No metrics are available.</p></div>
     </section>
 
-    <section id="workspace" class="page">
+    <section id="workspace" class="page" data-context-page="workspace">
 
       <div class="page-heading">
         <div>
@@ -438,7 +580,7 @@
       <div class="empty-page"><span class="empty-page-label">Control</span><h1>Activity</h1><p>No activity evidence is available.</p></div>
     </section>
 
-    <section id="settings" class="page">
+    <section id="settings" class="page" data-context-page="settings">
       <div class="empty-page"><h1>Settings</h1><p>No workspace settings are available in this phase.</p></div>
     </section>
 
@@ -541,7 +683,7 @@
     </section>
 
     <!-- WORKSPACE TOPOLOGY -->
-    <section id="topology" class="page">
+    <section id="topology" class="page" data-context-page="topology">
       <div class="topo-header"><div><span class="topo-eyebrow">CONTROL PLANE</span><h1>Workspace Topology</h1><p id="topoProject">Loading project…</p></div>
         <div class="topo-toolbar"><input id="topoSearch" type="search" placeholder="Search nodes / connections" aria-label="Search nodes and connections">
           <button id="topoAuto">Auto Layout</button><button id="topoSave">Save Layout</button><button id="topoAdd">+ Add Connection</button></div>
@@ -584,7 +726,7 @@
           <button class="intelligence-tab" type="button" role="tab" aria-selected="false" data-tab="evidence">EVIDENCE</button>
           <button class="intelligence-tab" type="button" role="tab" aria-selected="false" data-tab="tools">TOOLS</button>
         </div>
-        <div class="intelligence-panel active" role="tabpanel" data-panel="plan" id="planPanel">
+        <div class="intelligence-panel active" role="tabpanel" data-panel="plan">
           <div class="intelligence-empty">No execution plan for this task yet.</div>
         </div>
         <div class="intelligence-panel" role="tabpanel" data-panel="evidence">

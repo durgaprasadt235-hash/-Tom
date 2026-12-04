@@ -1,5 +1,6 @@
 const fs = require("fs");
 const path = require("path");
+const { isUtf8 } = require("node:buffer");
 const { getWorkspaceRoot, getWorkspaceName } = require("./tools/workspace-root");
 
 // All project operations resolve through the active workspace context.
@@ -222,6 +223,58 @@ function searchProjectFiles(query) {
 }
 
 // --------------------------------------------------
+// LIST IMMEDIATE CHILDREN OF A WORKSPACE DIRECTORY
+// --------------------------------------------------
+
+// Bounded lazy directory listing used by the Command page Explorer's
+// folder expansion. Mimics the shallow contract of listProjectFiles but
+// accepts a workspace-relative directory path and returns only that
+// directory's immediate children. Path validation and the blocked-name /
+// blocked-extension rules come from validateProjectPath so the same
+// security boundary that backs /project and /file applies here.
+function listProjectDirectory(relativePath) {
+  // Empty path means the workspace root.
+  const target = relativePath === '' ? '.' : relativePath;
+
+  // Reuse the single authoritative path validator.
+  const resolvedDir = validateProjectPath(target);
+
+  // Refuse symlinks entirely (never follow a link, even inside the project).
+  let lstat = null;
+  try {
+    lstat = fs.lstatSync(resolvedDir);
+  } catch (err) {
+    throw new Error('Directory does not exist');
+  }
+  if (lstat.isSymbolicLink()) {
+    throw new Error('Access outside authorized workspace is blocked');
+  }
+
+  if (!fs.existsSync(resolvedDir)) {
+    throw new Error('Directory does not exist');
+  }
+
+  const stats = fs.statSync(resolvedDir);
+  if (!stats.isDirectory()) {
+    throw new Error('Requested path is not a directory');
+  }
+
+  const entries = fs.readdirSync(resolvedDir, { withFileTypes: true })
+    .filter((item) => {
+      if (BLOCKED_NAMES.has(item.name)) return false;
+      if (item.name.startsWith('.env.')) return false;
+      if (BLOCKED_EXTENSIONS.has(path.extname(item.name).toLowerCase())) return false;
+      return true;
+    })
+    .map((item) => ({
+      name: item.name,
+      type: item.isDirectory() ? 'folder' : 'file'
+    }));
+
+  return { path: relativePath, entries, truncated: false };
+}
+
+// --------------------------------------------------
 // LIST WORKSPACE PROJECT FILES (top level only)
 // --------------------------------------------------
 
@@ -298,10 +351,12 @@ function readProjectFile(relativePath) {
     );
   }
 
-  return fs.readFileSync(
-    resolvedFile,
-    "utf8"
-  );
+  const content = fs.readFileSync(resolvedFile);
+  if (content.includes(0) || !isUtf8(content)) {
+    throw new Error("Requested file is binary and cannot be opened as text");
+  }
+
+  return content.toString("utf8");
 }
 
 // --------------------------------------------------
@@ -558,6 +613,7 @@ module.exports = {
   getWorkspaceName,
   TREE_LIMITS,
   listProjectFiles,
+  listProjectDirectory,
   readProjectFile,
   getProjectFileInfo,
   getProjectTree,

@@ -273,7 +273,7 @@ textarea {
 
 .status-dot.healthy { background: var(--success); }
 .status-dot.warning { background: var(--warning); }
-.status-dot.degraded { background: #c45a00; }
+.status-dot.degraded { background: var(--warning); }
 .status-dot.error { background: var(--danger); }
 
 .nav-item[data-page="help"],
@@ -339,6 +339,18 @@ body.tom-collapsed .app {
   color: var(--muted);
   font-size: 10.5px;
   margin-top: 2px;
+}
+.project-selector select {
+  display: block;
+  width: 100%;
+  max-width: 220px;
+  padding: 0;
+  color: var(--muted);
+  background: transparent;
+  border: 0;
+  font: inherit;
+  font-size: 12px;
+  text-overflow: ellipsis;
 }
 
 .project-status {
@@ -1371,7 +1383,7 @@ body.tom-collapsed .app {
 
 .knowledge-icon.docs { background: #eef4fb; color: #3266a8; }
 .knowledge-icon.specs { background: #faf5ff; color: #8b5cf6; }
-.knowledge-icon.errors { background: #fef3e5; color: var(--warning); }
+.knowledge-icon.errors { background: #fef3e5; color: var(--danger); }
 .knowledge-icon.rules { background: #ecfdf5; color: var(--success); }
 
 .knowledge-title {
@@ -1606,25 +1618,23 @@ body.tom-collapsed .tom-panel {
    ========================================================= */
 
 .tom-history {
-  flex: 0 0 auto;
+  position: absolute;
+  z-index: 25;
+  top: 50px;
+  right: 8px;
+  width: min(340px, calc(100% - 16px));
+  max-height: min(58%, 420px);
+  flex: 0 1 auto;
   background: var(--surface);
-  border-bottom: 1px solid var(--border);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 12px 30px rgba(16, 24, 40, .2);
   display: flex;
   flex-direction: column;
-
-  max-height: 200px;
   overflow: hidden;
-
-  transition:
-    max-height 0.2s ease,
-    opacity 0.2s ease;
 }
 
-.tom-history.collapsed {
-  max-height: 0;
-  opacity: 0;
-  border-bottom: 0;
-}
+.tom-history[hidden] { display: none !important; }
 
 .tom-history-header {
   display: flex;
@@ -1649,18 +1659,25 @@ body.tom-collapsed .tom-panel {
 }
 
 .tom-history-list {
+  flex: 1 1 auto;
   min-height: 0;
-  max-height: 160px;
+  max-height: none;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
 
 .tom-history-item {
+  display: block;
+  width: 100%;
   padding: 7px 12px;
+  border: 0;
   cursor: pointer;
   border-bottom: 1px solid var(--border);
   background: white;
+  color: var(--text);
+  font: inherit;
   font-size: 12px;
+  text-align: left;
 }
 
 .tom-history-item:hover {
@@ -1671,6 +1688,8 @@ body.tom-collapsed .tom-panel {
   background: #f5f7f9;
   border-left: 3px solid #1c1f22;
 }
+.tom-history-item:focus-visible { outline: 2px solid #3b6fd8; outline-offset: -2px; }
+.tom-history-empty { padding: 14px 12px; color: var(--muted); font-size: 12px; }
 
 .tom-history-item .conversation-title {
   display: block;
@@ -3282,7 +3301,7 @@ body.tom-collapsed .tom-divider {
 
 .global-status[data-state="healthy"] { color: var(--success); }
 .global-status[data-state="warning"] { color: var(--warning); }
-.global-status[data-state="degraded"] { color: #c45a00; }
+.global-status[data-state="degraded"] { color: var(--warning); }
 .global-status[data-state="error"] { color: var(--danger); }
 
 .home-dashboard {
@@ -3628,4 +3647,888 @@ body.tom-collapsed .tom-divider {
   .home-app-grid {
     grid-template-columns: 1fr;
   }
+}
+   /* COMMAND WORKBENCH (Command page only)
+   Desktop IDE workbench: the page fills the area right of the TOM
+   sidebar, edge to edge, with no reserved panel gutter.
+   Columns are fr-based (21% / 50% / 29%), not fixed pixels.
+   ========================================================= */
+
+/* 1. Reclaim the space the side Task Intelligence panel used to reserve.
+   .app normally keeps `margin-right: var(--tom-width)` (318px, 288px on
+   narrow) for that panel; on this page the panel is hidden, so the gutter,
+   the page padding and the bottom padding all go back to the workbench. */
+body.command-page .tom-panel,
+body.command-page #tomDivider {
+  display: none;
+}
+
+body.command-page {
+  --command-space-1: 4px;
+  --command-space-2: 8px;
+  --command-space-3: 12px;
+  --command-space-4: 16px;
+  --command-space-5: 20px;
+  --command-space-6: 24px;
+}
+
+body.command-page .app {
+  margin-right: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  min-height: 100dvh;
+  overflow: hidden;
+}
+
+body.command-page .topbar {
+  flex: 0 0 auto;
+  height: 54px;
+  min-height: 54px;
+}
+
+/* 2. The page takes exactly the height the topbar leaves behind. The
+   .page.active base rule sets display:block, which would break the flex
+   chain (flex:1 + min-height:0) and let content overflow the viewport
+   without an internal scroll owner. */
+#command.active {
+  display: flex;
+}
+
+#command {
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  height: calc(100dvh - 54px);
+  max-height: calc(100dvh - 54px);
+  padding: 0;
+  overflow: hidden;
+}
+
+/* 3. Three columns. The centre is the only flexible track, so the editor
+   stays the largest region at every desktop width. */
+.command-workbench {
+  height: 100%;
+  min-height: 0;
+  max-height: 100%;
+  width: 100%;
+  display: grid;
+  grid-template-columns:
+    minmax(170px, var(--command-left-fr, 21fr))
+    7px
+    minmax(300px, var(--command-center-fr, 50fr))
+    7px
+    minmax(260px, var(--command-chat-fr, 29fr));
+  grid-template-rows: minmax(0, 1fr);
+  background: var(--bg);
+  overflow: hidden;
+}
+
+.command-column {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+.command-column-chat.tom-work-surface {
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.command-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--surface);
+  border: 0;
+  border-radius: 0;
+  overflow: hidden;
+}
+
+/* 4. Column proportions. Explorer keeps its empty/connected state compact
+   so it can never push Task Intelligence out of the column; the
+   intelligence panel is the column's scroll owner. */
+.command-explorer { flex: 0 0 var(--command-explorer-height, 45%); max-height: none; min-height: 0; overflow: hidden; }
+.command-task-intelligence { flex: 1 1 auto; min-height: 0; }
+.command-editor { flex: 0 0 var(--command-editor-height, 64%); min-height: 0; }
+.command-terminal { flex: 1 1 auto; min-height: 0; }
+.command-chat { flex: 1 1 auto; border: 0; border-radius: 0; background: transparent; container: command-chat / inline-size; }
+
+/* 5. Resize boundaries: a 1px rule with a wider invisible hit area. */
+.command-splitter {
+  position: relative;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  flex: 0 0 7px;
+  touch-action: none;
+}
+.command-splitter::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  background: var(--border);
+  transition: background .12s ease;
+}
+.command-splitter-vertical { cursor: col-resize; width: 7px; }
+.command-splitter-vertical::after { width: 1px; }
+.command-splitter-horizontal { cursor: row-resize; height: 7px; }
+.command-splitter-horizontal::after { height: 1px; }
+.command-splitter:hover::after,
+.command-splitter:focus-visible::after { background: var(--muted); }
+.command-splitter:focus-visible { outline: 2px solid #3b6fd8; outline-offset: -2px; }
+body.command-resizing,
+body.command-resizing * { cursor: inherit !important; user-select: none !important; }
+body.command-resizing.is-resizing-columns { cursor: col-resize !important; }
+body.command-resizing.is-resizing-rows { cursor: row-resize !important; }
+
+/* 6. Shared desktop scale for panel headers, tabs, controls, and body text. */
+.command-panel-header {
+  display: flex;
+  align-items: center;
+  gap: var(--command-space-2);
+  height: 44px;
+  flex: 0 0 44px;
+  padding: 0 var(--command-space-3);
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.command-panel-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.command-panel-heading {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--command-space-1);
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.command-panel-subtitle {
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--muted);
+  white-space: normal;
+}
+
+.command-tabstrip {
+  display: flex;
+  align-items: center;
+  gap: var(--command-space-2);
+  height: 40px;
+  flex: 0 0 40px;
+  padding: 0 var(--command-space-3);
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.command-tab {
+  -webkit-appearance: none;
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--command-space-2);
+  height: 34px;
+  padding: 0 var(--command-space-2);
+  font: inherit;
+  font-size: 13px;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.command-tab:hover:not(:disabled) { color: var(--text); }
+.command-tab-active {
+  color: var(--text);
+  background: var(--surface);
+  border-color: var(--border);
+}
+.command-tab-icon { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.5; color: var(--muted); }
+.command-tabstrip-spacer { flex: 1 1 auto; }
+
+.command-panel-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+
+.command-editor-body { display: flex; flex-direction: column; overflow: hidden; }
+.command-editor-host { flex: 1 1 auto; min-width: 0; min-height: 0; }
+.command-editor-status {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 7px 12px;
+  color: var(--danger);
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+}
+.command-editor-status[hidden] { display: none; }
+
+/* 7. Empty states, centred in the available area. */
+.command-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--command-space-3);
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: var(--command-space-6);
+  text-align: center;
+}
+
+.command-empty-icon { width: 44px; height: 44px; fill: none; stroke: #667085; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.command-empty-title { font-size: 16px; line-height: 1.35; font-weight: 600; color: var(--text); }
+.command-empty-text {
+  margin: 0;
+  max-width: 34ch;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.command-primary-action {
+  -webkit-appearance: none;
+  appearance: none;
+  min-height: 36px;
+  margin-top: var(--command-space-2);
+  padding: 0 16px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text);
+  background: #f6f7f9;
+  border: 1px solid #c9cdd4;
+  border-radius: 5px;
+  cursor: default;
+}
+.command-primary-action:disabled { opacity: .75; }
+.command-primary-action:not(:disabled) { cursor: pointer; }
+.command-explorer-connected {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: var(--command-space-1);
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: var(--command-space-2) var(--command-space-3);
+  text-align: left;
+  /* E1.2 STEP 6: the block itself never scrolls; the row list inside it
+     is the single internal scroll owner (see .command-explorer-files). */
+  overflow: hidden;
+}
+/* E1.2 STEP 6: the row list is rebuilt from scratch on every root change,
+   so rows can never accumulate across projects. Folders expand lazily:
+   the children box below each folder row is empty until the governed
+   workspace.list result is rendered into it. */
+.command-explorer-tree[hidden],
+.command-explorer-files:empty {
+  display: none;
+}
+.command-explorer-row {
+  display: flex;
+  align-items: center;
+  gap: var(--command-space-2);
+  width: 100%;
+  padding: 3px var(--command-space-2);
+  border-radius: 4px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--text);
+  text-align: left;
+  background: transparent;
+  border: 0;
+  font: inherit;
+  cursor: default;
+}
+.command-explorer-row[data-folder],
+.command-explorer-row[data-file-path] { cursor: pointer; }
+.command-explorer-row[data-folder]:hover,
+.command-explorer-row[data-file-path]:hover { background: var(--bg); }
+.command-explorer-root-row {
+  font-weight: 500;
+}
+.command-explorer-files .command-explorer-row {
+  color: #475467;
+}
+/* E1.2 STEP 6: the children box under a folder row holds that folder's
+   rendered children; it is empty (and invisible) while collapsed. */
+.command-explorer-children { flex: 0 0 auto; min-height: 0; }
+/* E1.2 STEP 6: the row list owns its own vertical scroll. The Explorer
+   panel stays capped at 45% of the column; the rows scroll INSIDE it, so
+   an expanded tree can never push Task Intelligence out of the column. */
+.command-explorer-files {
+  flex: 1 1 auto;
+  /* The connected block aligns items flex-start; the row list must still
+     span the panel so every row is clickable edge to edge. */
+  align-self: stretch;
+  min-height: 0;
+  max-width: 100%;
+  overflow-y: auto;
+}
+.command-explorer-glyph {
+  flex: 0 0 auto;
+  width: 16px;
+  font-size: 12px;
+  line-height: 1;
+  text-align: center;
+}
+/* E1.2 STEP 6: the expand/collapse chevron on every folder row. */
+.command-explorer-chevron {
+  display: inline-block;
+  width: 10px;
+  margin-right: 1px;
+  font-size: 12px;
+  line-height: 1;
+  text-align: center;
+}
+.command-explorer-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Identity/footer block under the rows: same centre stack the connected
+   state used before the rows existed. */
+.command-explorer-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--command-space-3);
+  width: 100%;
+  margin-top: auto;
+  padding-top: var(--command-space-3);
+  text-align: center;
+}
+.command-explorer-menu {
+  position: absolute;
+  z-index: 12;
+  top: 48px;
+  right: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: min(280px, calc(100% - 16px));
+  padding: 8px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  box-shadow: 0 8px 24px rgba(16, 24, 40, .18);
+}
+.command-explorer-menu[hidden] { display: none; }
+.command-explorer-menu-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 7px 8px;
+  font-size: 12px;
+}
+.command-explorer-menu-info + .command-explorer-menu-info { border-bottom: 1px solid var(--border); margin-bottom: 3px; }
+.command-explorer-menu-info > span:first-child { color: var(--muted); font-size: 11px; }
+.command-explorer-menu-info > span:last-child { overflow-wrap: anywhere; }
+.command-explorer-menu button {
+  min-height: 32px;
+  padding: 0 8px;
+  color: var(--text);
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-radius: 3px;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.command-explorer-menu button:hover,
+.command-explorer-menu button:focus-visible { background: var(--bg); outline: none; }
+/* The class-level display above (and .command-empty / .command-panel-body)
+   would otherwise override the native [hidden] UA rule, rendering the empty
+   and connected states simultaneously. Hidden always wins: the two Explorer
+   states are mutually exclusive. */
+.command-explorer-connected[hidden],
+#commandExplorerEmpty[hidden],
+#commandExplorerConnected[hidden] {
+  display: none !important;
+}
+.command-explorer-root {
+  margin: 0;
+  max-width: 100%;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.command-explorer-status {
+  margin: var(--command-space-2) 0 0;
+  max-width: 34ch;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.command-shortcuts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--command-space-2);
+  margin: var(--command-space-3) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.command-shortcuts li {
+  display: flex;
+  align-items: center;
+  gap: var(--command-space-2);
+  font-size: 13px;
+  color: var(--muted);
+}
+.command-shortcuts kbd {
+  min-width: 64px;
+  text-align: center;
+  font: inherit;
+  font-size: 12px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  padding: var(--command-space-1) var(--command-space-2);
+}
+
+/* 8. Task Intelligence keeps its three visible tabs and scrollable context. */
+.command-task-intelligence .command-panel-header { height: 54px; flex-basis: 54px; }
+.command-task-intelligence .tom-intelligence {
+  flex: 0 0 auto;
+  min-height: 0;
+  padding: 0;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+.command-task-intelligence .intelligence-tab-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0;
+  height: 40px;
+  margin: 0;
+  padding: 0 var(--command-space-3);
+  border-bottom: 1px solid var(--border);
+}
+.command-task-intelligence .intelligence-tab {
+  min-width: 0;
+  height: 40px;
+  padding: 0 var(--command-space-2);
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: .04em;
+}
+.command-task-intelligence .intelligence-tab.active {
+  color: var(--text);
+  border-bottom-color: #3b6fd8;
+  background: transparent;
+}
+.command-task-intelligence .intelligence-panel {
+  min-height: 54px;
+  max-height: 136px;
+  margin: 0;
+  padding: var(--command-space-3);
+  overflow: auto;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: var(--surface);
+}
+.command-task-intelligence .intelligence-empty { font-size: 13px; line-height: 1.45; }
+.command-task-intelligence .context-evidence-item pre { max-height: 120px; font-size: 12px; }
+.command-task-groups {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--command-space-3) var(--command-space-3) var(--command-space-4);
+}
+.command-task-groups .context-group { margin-bottom: var(--command-space-4); }
+.command-task-groups .context-group:last-child { margin-bottom: 0; }
+.command-task-groups .context-group h2 {
+  margin: 0 0 var(--command-space-2);
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.command-task-groups .context-list { margin: 0; }
+.command-task-groups .context-list div {
+  display: grid;
+  grid-template-columns: minmax(86px, 0.8fr) minmax(0, 1.2fr);
+  gap: var(--command-space-2);
+  padding: var(--command-space-1) 0;
+  font-size: 13px;
+  line-height: 1.4;
+  border-bottom: 1px solid #eceef1;
+}
+.command-task-groups .context-list dt { color: var(--muted); }
+.command-task-groups .context-list dd { margin: 0; color: var(--text); overflow-wrap: anywhere; }
+.command-task-groups .context-empty { margin: 0; font-size: 13px; line-height: 1.5; color: #535b67; }
+
+/* 9. TOM chat column. */
+.command-chat .command-panel-header { flex-wrap: nowrap; }
+.command-chat .command-panel-title { margin-right: 2px; }
+.command-chat-provider {
+  -webkit-appearance: none;
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 32px;
+  padding: 0 10px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--text);
+  background: #f7f8fa;
+  border: 1px solid #d5d9e0;
+  border-radius: 5px;
+  white-space: nowrap;
+  flex: 0 1 auto;
+}
+.command-chat-provider::after {
+  content: "⌄";
+  margin-left: 6px;
+  color: var(--muted);
+}
+@container command-chat (max-width: 420px) {
+  .command-chat .command-panel-header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: 24px 22px;
+    align-items: center;
+    column-gap: 6px;
+    row-gap: 2px;
+    height: auto;
+    min-height: 54px;
+    flex: 0 0 auto;
+    padding: 4px 8px;
+  }
+  .command-chat .command-panel-title { grid-column: 1; grid-row: 1; min-width: 0; }
+  .command-chat .command-chat-provider {
+    grid-column: 1;
+    grid-row: 2;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    height: 22px;
+    padding: 0 6px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .command-chat .command-panel-actions {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    align-self: center;
+    justify-self: end;
+    min-width: 0;
+    margin-left: 0;
+    flex-wrap: nowrap;
+    gap: 0;
+  }
+  .command-chat .command-icon-control { width: 28px; height: 28px; min-width: 28px; }
+  .command-chat .tom-quick-actions { width: 28px; justify-content: center; }
+}
+.command-chat-context {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Conversation area: the welcome state and real messages share it. */
+.command-chat-welcome {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--command-space-2);
+  min-height: 0;
+  padding: var(--command-space-6);
+  text-align: center;
+  overflow-y: auto;
+}
+.command-chat-welcome .command-welcome-orb { width: 56px; height: 56px; margin-bottom: 4px; }
+.command-chat-welcome-name { font-size: 16px; font-weight: 650; }
+.command-chat-welcome-provider { font-size: 12px; color: var(--muted); }
+.command-chat-welcome-prompt { margin: 4px 0 2px; font-size: 14px; color: var(--text); }
+
+/* Two-column quick-action grid. */
+.command-quick-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--command-space-2);
+  width: 100%;
+  max-width: 420px;
+  margin-top: var(--command-space-3);
+}
+.command-quick-action {
+  -webkit-appearance: none;
+  appearance: none;
+  display: flex;
+  align-items: center;
+  gap: var(--command-space-2);
+  min-height: 44px;
+  padding: 0 12px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--text);
+  background: #fff;
+  border: 1px solid #d5d9e0;
+  border-radius: 6px;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color .12s ease, background .12s ease, box-shadow .12s ease;
+}
+.command-quick-action svg { width: 18px; height: 18px; flex: 0 0 auto; fill: none; stroke: #596579; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.command-quick-action:hover { border-color: #8c9bb2; background: #f8f9fb; box-shadow: 0 1px 3px #202a3810; }
+.command-quick-action:focus-visible { outline: 2px solid #3b6fd8; outline-offset: 2px; }
+
+/* The welcome block yields to real conversation. */
+.command-chat:has(#tomMessages:not(:empty)) .command-chat-welcome { display: none; }
+.command-chat:has(#tomMessages:not(:empty)) .tom-messages { flex: 1 1 auto; }
+
+.command-chat .tom-chat-shell {
+  flex: 0 0 auto;
+  min-height: 0;
+  height: auto;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.command-chat .tom-messages { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: var(--command-space-3); gap: var(--command-space-2); }
+.command-chat .tom-messages:empty { display: none; }
+.command-chat:has(#tomMessages:not(:empty)) .tom-chat-shell { flex: 1 1 auto; }
+.command-chat .tom-message { max-width: 100%; padding: 10px 12px; font-size: 13px; }
+.command-chat .tom-composer-status { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+.command-chat-provider { height: 24px; min-width: 0; padding: 0 8px; font-size: 11px; }
+
+/* Composer: full chat width with a side margin, pinned to the bottom. */
+.command-chat .tom-composer {
+  position: static;
+  flex: 0 0 auto;
+  max-width: none;
+  margin: 0;
+  padding: var(--command-space-3) var(--command-space-3) var(--command-space-4);
+  background: var(--surface);
+}
+.command-chat .composer-box {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  padding: var(--command-space-2) var(--command-space-3) var(--command-space-2);
+  border: 1px solid #cdd2da;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: none;
+}
+.command-chat .composer-box textarea,
+.command-chat .tom-composer textarea {
+  display: block;
+  min-width: 0;
+  min-height: 58px;
+  height: 58px;
+  max-height: 180px;
+  overflow-y: hidden;
+  resize: none;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text);
+}
+.command-chat .tom-composer textarea::placeholder { color: #737d8c; }
+.command-chat .composer-footer-row { display: none; }
+.command-chat .composer-bottom-row { min-height: 36px; }
+.command-chat .composer-primary-actions,
+.command-chat .composer-send-actions { gap: var(--command-space-2); }
+
+/* Composer controls: one consistent icon-button size across the page. */
+.command-chat .composer-icon-button {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  color: var(--muted);
+  background: transparent;
+  cursor: pointer;
+}
+.command-chat .composer-icon-button svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.command-chat .composer-icon-button:hover:not(:disabled) { border-color: var(--border); color: var(--text); background: #f5f6f8; }
+.command-chat .composer-icon-button:disabled { opacity: .4; }
+.command-chat .composer-send-button {
+  -webkit-appearance: none;
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: auto;
+  min-width: 72px;
+  height: 36px;
+  padding: 0 11px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: #29384f;
+  border-color: #29384f;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.command-chat .composer-send-button > span:first-child { font-size: 17px; line-height: 1; }
+.command-chat .composer-send-label { font-size: 12px; }
+.command-chat .composer-send-button:disabled { opacity: .7; cursor: default; }
+.command-chat .composer-inline-status { margin-left: 4px; font-size: 12px; color: var(--muted); }
+.command-chat .composer-box { min-width: 0; }
+.command-chat .composer-bottom-row,
+.command-chat .composer-primary-actions,
+.command-chat .composer-send-actions { min-width: 0; }
+.command-chat .composer-inline-status { max-width: 92px; }
+.command-chat .composer-task-controls .composer-stop { color: #b42318; }
+.command-chat .tom-quick-actions { position: static; display: flex; align-items: center; }
+.command-chat .quick-actions-menu {
+  position: absolute;
+  z-index: 30;
+  top: 52px;
+  left: auto;
+  right: 8px;
+  box-sizing: border-box;
+  width: min(320px, calc(100% - 16px));
+  max-height: min(70vh, calc(100% - 60px));
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 8px;
+  border: 1px solid #d5d9e0;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 12px 30px #17203326;
+}
+.command-chat .quick-actions-menu[hidden] { display: none; }
+.command-chat .quick-actions-group + .quick-actions-group { margin-top: 8px; padding-top: 8px; border-top: 1px solid #eceef1; }
+.command-chat .quick-actions-group-title { padding: 4px 8px; font-size: 11px; font-weight: 650; color: var(--muted); text-transform: uppercase; }
+.command-chat .quick-actions-menu button { display: block; width: 100%; padding: 8px; border: 0; border-radius: 4px; background: transparent; color: var(--text); font-size: 13px; text-align: left; cursor: pointer; }
+.command-chat .quick-actions-menu button:hover { background: #f3f5f8; }
+.command-chat .command-panel-actions { gap: 4px; }
+.command-chat .command-icon-control { width: 34px; height: 34px; min-width: 34px; }
+.command-terminal .command-tabstrip { gap: 2px; }
+.command-terminal .command-tab { height: 40px; padding-inline: 12px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; }
+.command-terminal .command-tab.command-tab-active { color: var(--text); background: transparent; border-bottom-color: #3b6fd8; }
+.command-chat .command-icon-control svg,
+.command-icon-control svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.command-new-chat { color: #34435a; }
+
+/* 10. Desktop-first. Three columns stay until genuinely small widths. */
+@media (max-width: 1100px) {
+  .command-workbench {
+    grid-template-columns:
+      minmax(190px, var(--command-left-fr, 30fr))
+      8px
+      minmax(0, var(--command-center-fr, 70fr));
+    grid-template-rows: minmax(0, 1fr) 8px minmax(280px, 40%);
+  }
+  .command-column-left { grid-column: 1; grid-row: 1; }
+  .command-column-center { grid-column: 3; grid-row: 1; }
+  .command-column-chat { grid-column: 1 / -1; grid-row: 3; }
+  .command-workbench > .command-splitter-vertical:first-of-type { grid-column: 2; grid-row: 1; }
+  .command-workbench > .command-splitter-vertical:last-of-type { display: none; }
+  .command-workbench > .command-splitter-horizontal { grid-column: 1 / -1; grid-row: 2; }
+}
+
+@media (max-width: 680px) {
+  .command-workbench {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(240px, 42vh) minmax(360px, 52vh) minmax(360px, 60vh);
+    overflow-y: auto;
+    height: auto;
+  }
+  #command { overflow: auto; }
+  .command-column-left, .command-column-center, .command-column-chat { grid-column: 1; grid-row: auto; }
+  .command-workbench > .command-splitter { display: none; }
+}
+
+.command-panel-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.command-icon-control {
+  -webkit-appearance: none;
+  appearance: none;
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  padding: 0;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.command-icon-control:hover:not(:disabled) {
+  border-color: #d5d9e0;
+  color: var(--text);
+  background: #f5f6f8;
+}
+.command-icon-control:disabled { opacity: .4; cursor: default; }
+
+@media (max-width: 680px) {
+  .command-panel-header { padding-inline: 12px; }
+  .command-chat .command-panel-header { gap: 6px; }
+  .command-chat-provider { font-size: 11px; padding-inline: 7px; }
+  .command-chat .command-icon-control { width: 32px; height: 32px; min-width: 32px; }
+  .command-chat .command-panel-actions { gap: 1px; }
+  .command-chat .tom-history { top: 48px; right: 6px; width: min(340px, calc(100% - 12px)); max-height: min(58%, 380px); }
+  .command-chat .tom-composer { padding: 8px; }
+  .command-chat .composer-box { padding: 7px; }
+  .command-chat .composer-bottom-row { gap: 4px; }
+  .command-chat .composer-primary-actions,
+  .command-chat .composer-send-actions { gap: 2px; }
+  .command-chat .composer-icon-button { width: 30px; min-width: 30px; }
+  .command-chat .composer-inline-status { max-width: 70px; font-size: 10px; }
+  .command-chat .composer-send-button { min-width: 36px; width: 36px; padding: 0; }
+  .command-chat .composer-send-label { display: none; }
 }

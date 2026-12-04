@@ -1,0 +1,14 @@
+{
+  "name": "tom",
+  "private": true,
+  "scripts": {
+    "setup": "npm ci --prefix workspace && npm ci --prefix assistant",
+    "build": "npm run build --prefix assistant",
+    "start": "npm run build && node scripts/start.cjs",
+    "test": "node --test workspace/tests/*.test.js && npm run test --prefix assistant",
+    "assistant:dev": "npm run dev --prefix assistant",
+    "assistant:bridge": "npm run bridge --prefix assistant",
+    "desktop:build": "python3 desktop/build.py",
+    "desktop:install": "python3 desktop/install.py"
+  }
+}

@@ -1,0 +1,25 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const express = require('express');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { mountAssistant } = require('../tools/assistant-ui');
+test('assistant coexists with workspace, redirects and serves nested build assets', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tom-assistant-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const app = express(); mountAssistant(app, dir);
+  app.get('/', (_req, res) => res.send('workspace'));
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise(r => server.once('listening', r));
+  t.after(() => new Promise(r => server.close(r)));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  assert.equal((await fetch(base + '/assistant/')).status, 503);
+  fs.writeFileSync(path.join(dir, 'index.html'), '<title>TOM</title>');
+  fs.mkdirSync(path.join(dir, 'assets')); fs.writeFileSync(path.join(dir, 'assets/app.js'), '/* TOM */');
+  const redirect = await fetch(base + '/assistant', { redirect: 'manual' });
+  assert.equal(redirect.headers.get('location'), '/assistant/');
+  assert.match(await (await fetch(base + '/assistant/')).text(), /TOM/);
+  assert.equal((await fetch(base + '/assistant/assets/app.js')).status, 200);
+  assert.equal(await (await fetch(base + '/')).text(), 'workspace');
+});

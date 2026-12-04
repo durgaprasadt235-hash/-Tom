@@ -5,6 +5,295 @@
 // Navigation
 const navItems = document.querySelectorAll(".nav-item[data-page]");
 const pages = document.querySelectorAll(".page");
+const commandWorkbench = document.querySelector(".command-workbench");
+const commandLayoutStorageKey = "tomCommandWorkbenchLayout";
+const commandLayout = { columns: [21, 50, 29], explorer: 45, editor: 64 };
+
+try {
+  const savedLayout = JSON.parse(localStorage.getItem(commandLayoutStorageKey) || "null");
+  if (savedLayout && Array.isArray(savedLayout.columns) && savedLayout.columns.length === 3 &&
+      savedLayout.columns.every((value) => Number.isFinite(value) && value > 0 && value <= 1000)) {
+    const total = savedLayout.columns.reduce((sum, value) => sum + value, 0);
+    commandLayout.columns = savedLayout.columns.map((value) => value / total * 100);
+  }
+  if (savedLayout && Number.isFinite(savedLayout.explorer)) commandLayout.explorer = Math.max(20, Math.min(80, savedLayout.explorer));
+  if (savedLayout && Number.isFinite(savedLayout.editor)) commandLayout.editor = Math.max(20, Math.min(80, savedLayout.editor));
+} catch (_) { /* Keep defaults when storage is unavailable or invalid. */ }
+
+function clampCommandSize(value, min, max) {
+  return Math.max(min, Math.min(max, value));
+}
+
+function applyCommandWorkbenchLayout() {
+  if (!commandWorkbench) return;
+  const [left, center, chat] = commandLayout.columns;
+  commandWorkbench.style.setProperty("--command-left-fr", left + "fr");
+  commandWorkbench.style.setProperty("--command-center-fr", center + "fr");
+  commandWorkbench.style.setProperty("--command-chat-fr", chat + "fr");
+  commandWorkbench.style.setProperty("--command-explorer-height", commandLayout.explorer + "%");
+  commandWorkbench.style.setProperty("--command-editor-height", commandLayout.editor + "%");
+}
+
+function saveCommandWorkbenchLayout() {
+  try { localStorage.setItem(commandLayoutStorageKey, JSON.stringify(commandLayout)); }
+  catch (_) { /* Layout remains usable when storage is unavailable. */ }
+}
+
+function initializeCommandWorkbenchResizing() {
+  if (!commandWorkbench) return;
+  const verticalSplitters = [...commandWorkbench.querySelectorAll(":scope > .command-splitter-vertical")];
+  const horizontalSplitters = [...commandWorkbench.querySelectorAll(".command-splitter-horizontal")];
+  const columns = [...commandWorkbench.querySelectorAll(":scope > .command-column")];
+  const compactColumns = window.matchMedia("(max-width: 1100px)");
+
+  function updateVerticalAria() {
+    if (columns.length !== 3) return;
+    const widths = columns.map((column) => column.getBoundingClientRect().width);
+    const compact = compactColumns.matches;
+    const total = compact ? widths[0] + widths[1] : widths.reduce((sum, width) => sum + width, 0);
+    verticalSplitters.forEach((splitter, index) => {
+      if (compact && index > 0) return;
+      const position = index === 0 ? widths[0] : widths[0] + widths[1];
+      const remainingMinimum = compact ? 190 : (index === 0 ? 560 : 260);
+      splitter.setAttribute("aria-valuenow", String(Math.round(position)));
+      splitter.setAttribute("aria-valuemax", String(Math.max(0, Math.round(total - remainingMinimum))));
+    });
+  }
+
+  function updateHorizontalAria() {
+    horizontalSplitters.forEach((splitter) => {
+      const column = splitter.parentElement;
+      const panel = splitter.previousElementSibling;
+      if (!column || !panel) return;
+      const available = column.clientHeight - splitter.offsetHeight;
+      const otherMinimum = panel.classList.contains("command-explorer") ? 160 : 140;
+      splitter.setAttribute("aria-valuemax", String(Math.max(0, available - otherMinimum)));
+      splitter.setAttribute("aria-valuenow", String(Math.round(panel.getBoundingClientRect().height)));
+    });
+  }
+
+  function setColumnWidths(widths) {
+    const total = widths.reduce((sum, width) => sum + width, 0);
+    if (total <= 0) return;
+    commandLayout.columns = widths.map((width) => width / total * 100);
+    applyCommandWorkbenchLayout();
+    updateVerticalAria();
+  }
+
+  function resizeVertical(splitterIndex, clientX) {
+    if (columns.length !== 3 || (compactColumns.matches && splitterIndex > 0)) return;
+    const workbenchRect = commandWorkbench.getBoundingClientRect();
+    const widths = columns.map((column) => column.getBoundingClientRect().width);
+    const splitterWidth = verticalSplitters[splitterIndex].getBoundingClientRect().width;
+
+    if (compactColumns.matches) {
+      const total = widths[0] + widths[1];
+      const boundary = clientX - workbenchRect.left - splitterWidth / 2;
+      const left = clampCommandSize(boundary, 190, Math.max(190, total - 300));
+      const compactWeights = [left, total - left];
+      const compactTotal = compactWeights[0] + compactWeights[1];
+      commandLayout.columns[0] = compactWeights[0] / compactTotal * 100;
+      commandLayout.columns[1] = compactWeights[1] / compactTotal * 100;
+      applyCommandWorkbenchLayout();
+      updateVerticalAria();
+      return;
+    }
+
+    const total = widths.reduce((sum, width) => sum + width, 0);
+    const boundary = clientX - workbenchRect.left - (splitterIndex + 0.5) * splitterWidth;
+    if (splitterIndex === 0) {
+      const left = clampCommandSize(boundary, 170, total - 560);
+      const right = total - left;
+      const centerRatio = widths[1] / (widths[1] + widths[2]);
+      const center = clampCommandSize(right * centerRatio, 300, right - 260);
+      setColumnWidths([left, center, right - center]);
+      return;
+    }
+
+    const chat = clampCommandSize(total - boundary, 260, total - 470);
+    const leftAndCenter = total - chat;
+    const leftRatio = widths[0] / (widths[0] + widths[1]);
+    const left = clampCommandSize(leftAndCenter * leftRatio, 170, leftAndCenter - 300);
+    setColumnWidths([left, leftAndCenter - left, chat]);
+  }
+
+  function resizeHorizontal(splitter, clientY) {
+    const column = splitter.parentElement;
+    const panel = splitter.previousElementSibling;
+    if (!column || !panel) return;
+    const available = column.clientHeight - splitter.offsetHeight;
+    const isExplorer = panel.classList.contains("command-explorer");
+    const minimum = isExplorer ? 160 : 180;
+    const otherMinimum = isExplorer ? 160 : 140;
+    const maximum = Math.max(minimum, available - otherMinimum);
+    const desired = clampCommandSize(
+      clientY - column.getBoundingClientRect().top - splitter.offsetHeight / 2,
+      minimum,
+      maximum
+    );
+    if (isExplorer) commandLayout.explorer = desired / available * 100;
+    else commandLayout.editor = desired / available * 100;
+    applyCommandWorkbenchLayout();
+    splitter.setAttribute("aria-valuenow", String(Math.round(desired)));
+  }
+
+  const splitters = [
+    ...verticalSplitters.map((splitter, index) => ({
+      splitter,
+      axis: "columns",
+      resize: (event) => resizeVertical(index, event.clientX)
+    })),
+    ...horizontalSplitters.map((splitter) => ({
+      splitter,
+      axis: "rows",
+      resize: (event) => resizeHorizontal(splitter, event.clientY)
+    }))
+  ];
+
+  splitters.forEach(({ splitter, axis, resize }) => {
+    let draggingPointerId = null;
+    const stopDragging = (event) => {
+      if (draggingPointerId === null || (event && event.pointerId !== draggingPointerId)) return;
+      try { splitter.releasePointerCapture(draggingPointerId); } catch (_) { /* Capture may already be released. */ }
+      draggingPointerId = null;
+      document.body.classList.remove("command-resizing", "is-resizing-columns", "is-resizing-rows");
+      saveCommandWorkbenchLayout();
+      updateVerticalAria();
+      updateHorizontalAria();
+    };
+
+    splitter.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0 || getComputedStyle(splitter).display === "none") return;
+      draggingPointerId = event.pointerId;
+      splitter.focus();
+      try { splitter.setPointerCapture(event.pointerId); } catch (_) { /* Continue with bubbled pointer events. */ }
+      document.body.classList.add("command-resizing", axis === "columns" ? "is-resizing-columns" : "is-resizing-rows");
+      event.preventDefault();
+    });
+    splitter.addEventListener("pointermove", (event) => {
+      if (event.pointerId === draggingPointerId) resize(event);
+    });
+    splitter.addEventListener("pointerup", stopDragging);
+    splitter.addEventListener("pointercancel", stopDragging);
+    splitter.addEventListener("keydown", (event) => {
+      const negative = axis === "columns" ? event.key === "ArrowLeft" : event.key === "ArrowUp";
+      const positive = axis === "columns" ? event.key === "ArrowRight" : event.key === "ArrowDown";
+      if (!negative && !positive) return;
+      const direction = negative ? -1 : 1;
+      const step = event.shiftKey ? 40 : 16;
+      const rect = splitter.getBoundingClientRect();
+      if (axis === "columns") resize({ clientX: rect.left + rect.width / 2 + direction * step });
+      else resize({ clientY: rect.top + rect.height / 2 + direction * step });
+      event.preventDefault();
+      saveCommandWorkbenchLayout();
+      updateVerticalAria();
+      updateHorizontalAria();
+    });
+  });
+
+  applyCommandWorkbenchLayout();
+  requestAnimationFrame(() => {
+    updateVerticalAria();
+    updateHorizontalAria();
+  });
+  if (typeof ResizeObserver === "function") {
+    const observer = new ResizeObserver(() => {
+      updateVerticalAria();
+      updateHorizontalAria();
+    });
+    observer.observe(commandWorkbench);
+  }
+  window.addEventListener("resize", () => {
+    updateVerticalAria();
+    updateHorizontalAria();
+  });
+}
+
+initializeCommandWorkbenchResizing();
+let commandEditor = null;
+let commandEditorModel = null;
+let monacoLoaderPromise = null;
+let commandEditorInitPromise = null;
+let commandEditorPageHidden = false;
+
+function loadMonaco() {
+  if (window.monaco) return Promise.resolve(window.monaco);
+  if (monacoLoaderPromise) return monacoLoaderPromise;
+
+  monacoLoaderPromise = new Promise((resolve, reject) => {
+    const loader = document.createElement("script");
+    loader.src = "/monaco/vs/loader.js";
+    loader.onload = () => {
+      window.require.config({ paths: { vs: "/monaco/vs" } });
+      window.require(["vs/editor/editor.main"], () => resolve(window.monaco), reject);
+    };
+    loader.onerror = () => reject(new Error("Monaco loader could not be loaded"));
+    document.head.appendChild(loader);
+  });
+
+  return monacoLoaderPromise;
+}
+
+function initializeCommandEditor() {
+  const host = document.getElementById("commandEditor");
+  if (!host || commandEditorPageHidden) return Promise.resolve(null);
+  if (commandEditor) return Promise.resolve(commandEditor);
+  if (commandEditorInitPromise) return commandEditorInitPromise;
+
+  commandEditorInitPromise = loadMonaco().then((monaco) => {
+    if (commandEditorPageHidden || commandEditor || !host.isConnected ||
+        !document.getElementById("command")?.classList.contains("active")) return null;
+
+    commandEditorModel = monaco.editor.createModel(
+      [
+        "const greeting = \"Hello from TOM\";",
+        "",
+        "function welcome(name) {",
+        "  return `${greeting}, ${name}!`;",
+        "}",
+        "",
+        "console.log(welcome(\"developer\"));"
+      ].join("\n"),
+      "javascript"
+    );
+    commandEditor = monaco.editor.create(host, {
+      model: commandEditorModel,
+      theme: "vs-dark",
+      automaticLayout: true,
+      lineNumbers: "on",
+      minimap: { enabled: true },
+      scrollBeyondLastLine: false,
+      tabSize: 2
+    });
+  }).catch((error) => {
+    console.error("Unable to initialize the Command editor:", error);
+    host.textContent = "Monaco Editor could not be loaded.";
+    return null;
+  }).finally(() => {
+    commandEditorInitPromise = null;
+  });
+
+  return commandEditorInitPromise;
+}
+
+function disposeCommandEditor() {
+  commandEditor?.dispose();
+  commandEditorModel?.dispose();
+  commandEditor = null;
+  commandEditorModel = null;
+  if (commandEditorTabName) commandEditorTabName.textContent = "sample.js";
+}
+
+window.addEventListener("pagehide", () => {
+  commandEditorPageHidden = true;
+  disposeCommandEditor();
+});
+window.addEventListener("pageshow", () => {
+  commandEditorPageHidden = false;
+  if (document.getElementById("command")?.classList.contains("active")) {
+    initializeCommandEditor();
+  }
+});
 
 function activatePage(target, activeTarget = target) {
   const targetPage = document.getElementById(target);
@@ -16,6 +305,7 @@ function activatePage(target, activeTarget = target) {
   pages.forEach((page) => page.classList.toggle("active", page === targetPage));
   document.body.classList.toggle("command-page", target === "command");
 
+  if (target === "command") initializeCommandEditor();
   if (target === "workspace" && !workspaceLoaded) loadWorkspace();
   if (target === "marketplace") {
     if (!marketplaceAllPlugins.length) loadMarketplace();
@@ -121,6 +411,7 @@ function setGlobalStatus(state, label) {
 
   globalStatus.dataset.state = state;
   globalStatusDot.className = `status-dot ${state}`;
+  const __statusDotClass = "status-dot " + (true ? "healthy" : "error");
   globalStatusLabel.textContent = label;
   globalStatus.title = `Workspace status: ${label}`;
 }
@@ -166,6 +457,11 @@ async function runWorkspaceHealthCheck() {
     updateRow("Development Environment", health.project?.connected, health.project?.connected ? "Project connected" : "Not connected");
     updateRow("NVIDIA Direct", health.providers?.nvidiaDirect?.configured, health.providers?.nvidiaDirect?.configured ? "NVIDIA Direct configured" : "Missing NVIDIA configuration");
     updateRow("File Server", health.providers?.vscode?.connected, health.providers?.vscode?.connected ? "VS Code bridge connected" : "VS Code disconnected");
+
+    const providerId = Object.keys(health.providers || {}).find((key) => health.providers?.[key]?.configured);
+    const providerLabel = providerId ? providerLabels[providerId] : null;
+    if (commandChatProvider) setContextText("commandChatProvider", providerLabel || "Provider not configured");
+    if (welcomeProvider) welcomeProvider.hidden = !providerLabel;
 
     ["Source Database", "Message Queue", "Scheduler"].forEach((label) => {
       const row = rowMap.get(label);
@@ -443,6 +739,477 @@ let currentTaskView = null;
 let stagedAttachments = [];
 let voiceController = null;
 
+// ---------------------------------------)
+// COMMAND PAGE WIRING
+// ---------------------------------------)
+const providerLabels = {
+  nvidiaDirect: "NVIDIA Direct",
+  vscode: "VS Code",
+  openrouter: "OpenRouter",
+};
+const commandChatProvider = document.getElementById("commandChatProvider");
+const welcomeProvider = document.getElementById("commandChatWelcomeProvider");
+
+let currentProjectInfo = null;
+let activeRegisteredProjectId = "";
+let commandExplorerRenderedRoot = "";
+let commandExplorerRenderedFilesKey = "";
+let commandExplorerExpandedPaths = new Set();
+let commandExplorerChildrenByPath = new Map();
+let commandExplorerHydrationSeq = 0;
+let commandFileOpenSeq = 0;
+
+const commandEditorTabName = document.getElementById("commandEditorTabName");
+const commandEditorStatus = document.getElementById("commandEditorStatus");
+const commandExplorerEmpty = document.getElementById("commandExplorerEmpty");
+const commandExplorerConnected = document.getElementById("commandExplorerConnected");
+const commandExplorerTree = document.getElementById("commandExplorerTree");
+const commandExplorerFilesEl = document.getElementById("commandExplorerFiles");
+const commandExplorerCurrentProject = document.getElementById("commandExplorerCurrentProject");
+const commandExplorerWorkspaceInfo = document.getElementById("commandExplorerWorkspaceInfo");
+const commandExplorerStatus = document.getElementById("commandExplorerStatus");
+const commandExplorerStatusConnected = document.getElementById("commandExplorerStatusConnected");
+const commandExplorerRefreshButton = document.getElementById("commandExplorerRefresh");
+const commandExplorerMenuButton = document.getElementById("commandExplorerMenuButton");
+const commandExplorerMenu = document.getElementById("commandExplorerMenu");
+const projectSelector = document.getElementById("projectSelector");
+
+const commandEditorLanguages = {
+  c: "c", cc: "cpp", cpp: "cpp", cs: "csharp", css: "css", go: "go",
+  h: "cpp", hpp: "cpp", html: "html", java: "java", js: "javascript",
+  json: "json", jsx: "javascript", md: "markdown", mjs: "javascript",
+  mts: "typescript", py: "python", rb: "ruby", rs: "rust", scss: "scss",
+  sh: "shell", sql: "sql", swift: "swift", ts: "typescript", tsx: "typescript",
+  txt: "plaintext", vue: "html", xml: "xml", yaml: "yaml", yml: "yaml"
+};
+
+function setCommandExplorerStatus(message, isError = false) {
+  [commandExplorerStatus, commandExplorerStatusConnected].forEach((status) => {
+    if (!status) return;
+    status.textContent = message;
+    status.hidden = !message;
+    status.style.color = isError ? "var(--danger)" : "";
+  });
+}
+
+function showCommandEditorError(message) {
+  if (!commandEditorStatus) return;
+  commandEditorStatus.textContent = message;
+  commandEditorStatus.hidden = false;
+}
+
+function replaceCommandEditorModel(model, filename) {
+  if (!commandEditor) return;
+  const previousModel = commandEditorModel;
+  commandEditor.setModel(model);
+  commandEditorModel = model;
+  if (previousModel && previousModel !== model) previousModel.dispose();
+  if (commandEditorTabName) commandEditorTabName.textContent = filename;
+  if (commandEditorStatus) commandEditorStatus.hidden = true;
+}
+
+function resetCommandEditorSample() {
+  if (!window.monaco) {
+    if (commandEditorTabName) commandEditorTabName.textContent = "sample.js";
+    return;
+  }
+  const sampleModel = window.monaco.editor.createModel(
+    [
+      "const greeting = \"Hello from TOM\";",
+      "",
+      "function welcome(name) {",
+      "  return `${greeting}, ${name}!`;",
+      "}",
+      "",
+      "console.log(welcome(\"developer\"));"
+    ].join("\n"),
+    "javascript"
+  );
+  if (commandEditor) replaceCommandEditorModel(sampleModel, "sample.js");
+  else sampleModel.dispose();
+}
+
+function applyProjectPayload(name, root, files) {
+  const normalizedFiles = Array.isArray(files) ? files : [];
+  const filesKey = JSON.stringify(normalizedFiles);
+  const rootChanged = !currentProjectInfo || currentProjectInfo.root !== root;
+  const filesChanged = !currentProjectInfo || commandExplorerRenderedFilesKey !== filesKey;
+
+  if (rootChanged) {
+    commandFileOpenSeq += 1;
+    commandExplorerExpandedPaths = new Set();
+    commandExplorerChildrenByPath = new Map();
+    resetCommandEditorSample();
+  }
+  currentProjectInfo = { name, root, files: normalizedFiles };
+  setContextText("ctxCommandProject", name || "Not reported");
+  setContextText("ctxCommandRoot", root || "Not loaded");
+  if (commandExplorerCurrentProject) commandExplorerCurrentProject.textContent = name || "Project";
+  if (commandExplorerWorkspaceInfo) commandExplorerWorkspaceInfo.textContent = root || "No local workspace selected";
+  if (commandExplorerRefreshButton) commandExplorerRefreshButton.disabled = false;
+  if (commandExplorerEmpty) commandExplorerEmpty.hidden = true;
+  if (commandExplorerConnected) commandExplorerConnected.hidden = false;
+  if (rootChanged || filesChanged) {
+    commandExplorerRenderedRoot = "";
+    commandExplorerRenderedFilesKey = "";
+    renderCommandExplorer();
+  }
+  setCommandExplorerStatus(normalizedFiles.length ? "" : "This project has no files to display.");
+}
+
+function resetCommandExplorer(message = "Select a registered project to view files.") {
+  commandFileOpenSeq += 1;
+  currentProjectInfo = null;
+  setContextText("ctxCommandProject", "Not reported");
+  setContextText("ctxCommandRoot", "Not loaded");
+  if (commandExplorerCurrentProject) commandExplorerCurrentProject.textContent = "No project selected";
+  if (commandExplorerWorkspaceInfo) commandExplorerWorkspaceInfo.textContent = "No local workspace selected";
+  if (commandExplorerRefreshButton) commandExplorerRefreshButton.disabled = true;
+  commandExplorerRenderedRoot = "";
+  commandExplorerRenderedFilesKey = "";
+  commandExplorerExpandedPaths = new Set();
+  commandExplorerChildrenByPath = new Map();
+  if (commandExplorerEmpty) commandExplorerEmpty.hidden = false;
+  if (commandExplorerConnected) commandExplorerConnected.hidden = true;
+  if (commandExplorerTree) commandExplorerTree.replaceChildren();
+  if (commandExplorerFilesEl) commandExplorerFilesEl.replaceChildren();
+  resetCommandEditorSample();
+  setCommandExplorerStatus(message);
+}
+
+function renderCommandExplorer() {
+  if (!currentProjectInfo) return;
+  const filesKey = JSON.stringify(currentProjectInfo.files);
+  if (commandExplorerRenderedRoot !== currentProjectInfo.root || commandExplorerRenderedFilesKey !== filesKey) {
+    renderCommandExplorerTree();
+    commandExplorerRenderedRoot = currentProjectInfo.root;
+    commandExplorerRenderedFilesKey = filesKey;
+  }
+}
+
+function renderCommandExplorerTree() {
+  if (!commandExplorerFilesEl || !commandExplorerTree || !currentProjectInfo) return;
+  commandExplorerTree.replaceChildren();
+  commandExplorerFilesEl.replaceChildren();
+  commandExplorerExpandedPaths = new Set();
+  commandExplorerChildrenByPath = new Map();
+
+  const rootName = document.createElement("div");
+  rootName.className = "command-explorer-row command-explorer-root-row";
+  rootName.setAttribute("role", "treeitem");
+  rootName.textContent = "▼ " + currentProjectInfo.name;
+  commandExplorerTree.appendChild(rootName);
+  currentProjectInfo.files.forEach((entry) => {
+    commandExplorerFilesEl.appendChild(buildCommandExplorerRow(entry, 0, entry.name));
+  });
+  commandExplorerTree.hidden = false;
+}
+
+function buildCommandExplorerRow(entry, depth, relativePath) {
+  const wrapper = document.createElement("div");
+  const row = document.createElement("button");
+  const isFolder = entry.type === "folder";
+  row.type = "button";
+  row.className = "command-explorer-row";
+  row.setAttribute("role", "treeitem");
+  row.setAttribute("aria-level", String(depth + 1));
+  row.style.paddingLeft = "calc(var(--command-space-3) + " + (depth * 14) + "px)";
+  if (isFolder) {
+    row.dataset.folder = relativePath;
+    row.setAttribute("aria-expanded", "false");
+  } else {
+    row.dataset.filePath = relativePath;
+  }
+
+  const glyph = document.createElement("span");
+  glyph.className = "command-explorer-glyph";
+  glyph.textContent = isFolder ? "▸" : "";
+  const name = document.createElement("span");
+  name.className = "command-explorer-name";
+  name.textContent = entry.name;
+  row.append(glyph, name);
+  wrapper.appendChild(row);
+
+  if (isFolder) {
+    const children = document.createElement("div");
+    children.className = "command-explorer-children";
+    children.hidden = true;
+    wrapper.appendChild(children);
+  }
+  return wrapper;
+}
+
+async function loadCommandExplorerChildren(folderPath, row, depth) {
+  const cached = commandExplorerChildrenByPath.get(folderPath);
+  if (cached) {
+    renderCommandExplorerChildren(folderPath, cached, row, depth);
+    return;
+  }
+
+  row.disabled = true;
+  try {
+    const response = await fetch("/tools/execute", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ tool: "workspace.list", args: { path: folderPath } })
+    });
+    const data = await response.json();
+    if (!response.ok || !data.success) throw new Error(data.error || "Unable to list folder");
+    const children = Array.isArray(data.data.entries) ? data.data.entries : [];
+    commandExplorerChildrenByPath.set(folderPath, children);
+    renderCommandExplorerChildren(folderPath, children, row, depth);
+  } catch (error) {
+    commandExplorerExpandedPaths.delete(folderPath);
+    row.setAttribute("aria-expanded", "false");
+    row.querySelector(".command-explorer-glyph").textContent = "▸";
+    setCommandExplorerStatus("Unable to list folder: " + error.message, true);
+  } finally {
+    row.disabled = false;
+  }
+}
+
+function renderCommandExplorerChildren(folderPath, children, row, depth) {
+  const childContainer = row.parentElement.querySelector(":scope > .command-explorer-children");
+  if (!childContainer) return;
+  childContainer.replaceChildren();
+  children.forEach((entry) => {
+    childContainer.appendChild(buildCommandExplorerRow(entry, depth + 1, folderPath + "/" + entry.name));
+  });
+  childContainer.hidden = false;
+  row.setAttribute("aria-expanded", "true");
+  row.querySelector(".command-explorer-glyph").textContent = "▾";
+  commandExplorerExpandedPaths.add(folderPath);
+  setCommandExplorerStatus("");
+}
+
+async function refreshCommandExplorerFromBackend() {
+  const sequence = ++commandExplorerHydrationSeq;
+  try {
+    const response = await fetch("/project");
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Unable to load project files");
+    if (sequence !== commandExplorerHydrationSeq) return;
+    applyProjectPayload(data.project, data.root, data.files);
+  } catch (error) {
+    if (sequence !== commandExplorerHydrationSeq) return;
+    setCommandExplorerStatus("Unable to load project files: " + error.message, true);
+  }
+}
+
+async function refreshCommandExplorer() {
+  if (!activeRegisteredProjectId) return;
+  commandExplorerChildrenByPath = new Map();
+  commandExplorerExpandedPaths = new Set();
+  await refreshCommandExplorerFromBackend();
+  if (currentProjectInfo) {
+    commandExplorerRenderedRoot = "";
+    commandExplorerRenderedFilesKey = "";
+    renderCommandExplorer();
+  }
+}
+
+function commandLanguageForPath(relativePath) {
+  const extension = relativePath.slice(relativePath.lastIndexOf(".") + 1).toLowerCase();
+  return Object.prototype.hasOwnProperty.call(commandEditorLanguages, extension)
+    ? commandEditorLanguages[extension]
+    : null;
+}
+
+async function openCommandFile(relativePath, row) {
+  const language = commandLanguageForPath(relativePath);
+  if (!language) {
+    showCommandEditorError("This file type is not supported in the text editor.");
+    return;
+  }
+
+  const sequence = ++commandFileOpenSeq;
+  if (row) {
+    commandExplorerFilesEl.querySelectorAll("[data-file-path]").forEach((fileRow) => fileRow.classList.remove("selected"));
+    row.classList.add("selected");
+  }
+  showCommandEditorError("Loading " + relativePath + "…");
+
+  try {
+    await initializeCommandEditor();
+    if (!commandEditor) throw new Error("Monaco Editor could not be loaded");
+    const response = await fetch("/file?path=" + encodeURIComponent(relativePath));
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Unable to read file");
+    if (sequence !== commandFileOpenSeq) return;
+    replaceCommandEditorModel(window.monaco.editor.createModel(data.content, language), relativePath.split("/").pop());
+  } catch (error) {
+    if (sequence === commandFileOpenSeq) {
+      showCommandEditorError("Unable to open " + relativePath + ": " + error.message);
+    }
+  }
+}
+
+if (commandExplorerFilesEl) {
+  commandExplorerFilesEl.addEventListener("click", (event) => {
+    const fileRow = event.target.closest(".command-explorer-row[data-file-path]");
+    if (fileRow) {
+      openCommandFile(fileRow.dataset.filePath, fileRow);
+      return;
+    }
+    const row = event.target.closest(".command-explorer-row[data-folder]");
+    if (!row) return;
+    const folderPath = row.dataset.folder;
+    const childContainer = row.parentElement.querySelector(":scope > .command-explorer-children");
+    if (commandExplorerExpandedPaths.has(folderPath)) {
+      commandExplorerExpandedPaths.delete(folderPath);
+      childContainer.replaceChildren();
+      childContainer.hidden = true;
+      row.setAttribute("aria-expanded", "false");
+      row.querySelector(".command-explorer-glyph").textContent = "▸";
+      return;
+    }
+    commandExplorerExpandedPaths.add(folderPath);
+    loadCommandExplorerChildren(folderPath, row, Number(row.getAttribute("aria-level") || 1) - 1);
+  });
+}
+
+async function loadCommandProjectRegistry() {
+  if (!projectSelector) return;
+  try {
+    const response = await fetch("/projects");
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Unable to load registered projects");
+    projectSelector.replaceChildren();
+    const emptyOption = document.createElement("option");
+    emptyOption.value = "";
+    emptyOption.textContent = "Select registered project";
+    projectSelector.appendChild(emptyOption);
+    data.projects.forEach((project) => {
+      const option = document.createElement("option");
+      option.value = project.id;
+      option.textContent = project.name;
+      projectSelector.appendChild(option);
+    });
+    activeRegisteredProjectId = data.activeId || "";
+    projectSelector.value = activeRegisteredProjectId;
+    if (activeRegisteredProjectId) await refreshCommandExplorerFromBackend();
+    else resetCommandExplorer();
+  } catch (error) {
+    resetCommandExplorer("Unable to load registered projects: " + error.message);
+  }
+}
+
+async function activateRegisteredProject(projectId) {
+  if (!projectId) {
+    activeRegisteredProjectId = "";
+    resetCommandExplorer();
+    return;
+  }
+  const previousId = activeRegisteredProjectId;
+  projectSelector.disabled = true;
+  setCommandExplorerStatus("Opening project…");
+  try {
+    const response = await fetch("/projects/" + encodeURIComponent(projectId) + "/activate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({})
+    });
+    const data = await response.json();
+    if (!response.ok && data.partial !== true) throw new Error(data.error || "Unable to activate project");
+    activeRegisteredProjectId = projectId;
+    if (data.project) applyProjectPayload(data.project.name, data.project.root, []);
+    await loadCommandProjectRegistry();
+    if (data.partial === true) setCommandExplorerStatus(data.error, true);
+  } catch (error) {
+    activeRegisteredProjectId = previousId;
+    projectSelector.value = previousId;
+    setContextText("ctxCommandProject", currentProjectInfo?.name || "Not reported");
+    setContextText("ctxCommandRoot", currentProjectInfo?.root || "Not loaded");
+    setCommandExplorerStatus("Unable to open project: " + error.message, true);
+  } finally {
+    projectSelector.disabled = false;
+  }
+}
+
+if (projectSelector) {
+  projectSelector.addEventListener("change", () => activateRegisteredProject(projectSelector.value));
+  loadCommandProjectRegistry();
+}
+
+function openProjectSelector() {
+  if (!projectSelector) return;
+  projectSelector.focus();
+  try { projectSelector.showPicker(); } catch (_) { /* Focus remains available if the picker cannot open. */ }
+}
+
+function closeCommandExplorerMenu(returnFocus = false) {
+  if (!commandExplorerMenu || !commandExplorerMenuButton) return;
+  commandExplorerMenu.hidden = true;
+  commandExplorerMenuButton.setAttribute("aria-expanded", "false");
+  if (returnFocus) commandExplorerMenuButton.focus();
+}
+
+if (commandExplorerMenuButton && commandExplorerMenu) {
+  commandExplorerMenuButton.addEventListener("click", () => {
+    const willOpen = commandExplorerMenu.hidden;
+    commandExplorerMenu.hidden = !willOpen;
+    commandExplorerMenuButton.setAttribute("aria-expanded", String(willOpen));
+    if (willOpen) commandExplorerMenu.querySelector('[role="menuitem"]')?.focus();
+  });
+
+  commandExplorerMenu.addEventListener("click", (event) => {
+    const action = event.target.closest("[data-explorer-action]")?.dataset.explorerAction;
+    if (!action) return;
+    closeCommandExplorerMenu();
+    if (action === "open") {
+      if (activeRegisteredProjectId) activateRegisteredProject(activeRegisteredProjectId);
+      else openProjectSelector();
+    } else if (action === "switch") {
+      openProjectSelector();
+    } else if (action === "refresh") {
+      refreshCommandExplorer();
+    }
+  });
+
+  document.addEventListener("click", (event) => {
+    if (!commandExplorerMenu.hidden && !event.target.closest("#commandExplorerMenu, #commandExplorerMenuButton")) {
+      closeCommandExplorerMenu();
+    }
+  });
+
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !commandExplorerMenu.hidden) closeCommandExplorerMenu(true);
+  });
+}
+
+const commandOpenProjectButton = document.getElementById("commandOpenProject");
+if (commandOpenProjectButton) commandOpenProjectButton.addEventListener("click", openProjectSelector);
+if (commandExplorerRefreshButton) commandExplorerRefreshButton.addEventListener("click", refreshCommandExplorer);
+
+function setContextText(id, text) {
+  const el = document.getElementById(id);
+  if (el) el.textContent = text;
+}
+
+// Wire up quick-action prefill buttons
+document.querySelectorAll("[data-chat-prefill]").forEach((button) => {
+  button.addEventListener("click", () => {
+    const prefill = button.dataset.chatPreFill || button.dataset.chatPrefill;
+    if (prefill && inputField) {
+      inputField.value = prefill;
+      inputField.focus();
+    }
+  });
+});
+
+// Wire up terminal tab switching
+document.querySelectorAll("[data-terminal-tab]").forEach((tab) => {
+  tab.addEventListener("click", () => {
+    document.querySelectorAll("[data-terminal-tab]").forEach((t) => {
+      t.classList.toggle("command-tab-active", t === tab);
+      t.setAttribute("aria-selected", String(t === tab));
+    });
+  });
+});
+
+// Explorer rows are created at runtime by the workspace list tool.
+// className = "command-chat command-chat-context command-chat-provider command-chat-welcome command-chat-welcome-name command-chat-welcome-prompt command-chat-welcome-provider command-column command-column-center command-column-chat command-column-left command-editor command-empty command-empty-icon command-empty-text command-empty-title command-explorer command-explorer-chevron command-explorer-children command-explorer-connected command-explorer-files command-explorer-glyph command-explorer-meta command-explorer-name command-explorer-root command-explorer-root-row command-explorer-row command-explorer-status command-explorer-tree command-icon-control command-new-chat command-panel command-panel-actions command-panel-body command-panel-header command-panel-heading command-panel-subtitle command-panel-title command-primary-action command-quick-action command-quick-actions command-shortcuts command-splitter command-splitter-horizontal command-splitter-vertical command-tab command-tab-active command-tab-icon command-tabstrip command-tabstrip-spacer command-task-groups command-task-intelligence command-terminal command-welcome-orb command-workbench"
+
 function applyTaskView(task) {
   if (task && typeof task === "object" && task.taskId) {
     currentTaskView = task;
@@ -597,6 +1364,7 @@ voiceController = window.TomControls.createVoiceController({
     const trimmed = inputField.value.replace(/\s+$/, "");
     inputField.value = trimmed ? trimmed + " " + text : text;
     sendButton.disabled = !inputField.value.trim();
+    resizeComposerInput();
     inputField.focus();
     inputField.setSelectionRange(inputField.value.length, inputField.value.length);
   },
@@ -770,23 +1538,21 @@ applyPanelLayout();
 
 // History toggle
 let historyVisible = false;
-historyPanel.style.display = "none";
-function toggleHistory() {
-  historyVisible = !historyVisible;
-  historyPanel.style.display = historyVisible ? "block" : "none";
+function setHistoryVisible(visible) {
+  historyVisible = Boolean(visible);
+  historyPanel.hidden = !historyVisible;
   historyToggle.setAttribute("aria-expanded", historyVisible);
   historyPanel.setAttribute("aria-hidden", String(!historyVisible));
-  if (historyVisible) {
-    historyToggle.textContent = "◁";
-  } else {
-    historyToggle.textContent = "◷";
-  }
+}
+
+function toggleHistory() {
+  setHistoryVisible(!historyVisible);
 }
 
 historyToggle.addEventListener("click", toggleHistory);
 historyClose.addEventListener("click", toggleHistory);
 newChatButton.addEventListener("click", () => {
-  toggleHistory();
+  setHistoryVisible(false);
   startNewConversation();
 });
 
@@ -811,14 +1577,16 @@ function renderHistory() {
   historyList.innerHTML = "";
 
   if (conversations.length === 0) {
-    historyList.innerHTML = '<div class="tom-history-item" style="color:var(--muted)">No previous conversations</div>';
+    historyList.innerHTML = '<div class="tom-history-empty" role="status">No previous conversations</div>';
     return;
   }
 
   // Show most recent first
   conversations.slice().reverse().forEach((conv) => {
-    const item = document.createElement("div");
+    const item = document.createElement("button");
+    item.type = "button";
     item.className = "tom-history-item" + (conv.id === activeConversationId ? " active" : "");
+    item.setAttribute("aria-current", conv.id === activeConversationId ? "true" : "false");
 
     const messageCount = conv.messages?.length || 0;
     const activity = formatLastActivity(conv);
@@ -840,7 +1608,7 @@ function loadConversation(conv) {
   activeConversationId = conv.id;
   renderMessages(conv.messages || []);
   renderHistory();
-  if (historyVisible) toggleHistory();
+  setHistoryVisible(false);
   updateInputState(true);
 }
 
@@ -1047,6 +1815,7 @@ async function sendMessage() {
 
   // Clear input and disable send while waiting
   inputField.value = "";
+  resizeComposerInput();
   sendButton.disabled = true;
   responseDisplay.textContent = "Tom is thinking...";
 
@@ -1060,7 +1829,26 @@ async function sendMessage() {
       ...(m.approvalId ? { approvalId: m.approvalId } : {})
     }));
 
+  let taskPollTimer = null;
   try {
+    await ensureTask();
+    let taskPollInFlight = false;
+    taskPollTimer = window.setInterval(async () => {
+      if (taskPollInFlight || !currentTaskId) return;
+      taskPollInFlight = true;
+      const taskId = currentTaskId;
+      try {
+        const taskResponse = await fetch(`/task/${encodeURIComponent(taskId)}`);
+        if (!taskResponse.ok) return;
+        const taskData = await taskResponse.json();
+        if (currentTaskId === taskId && taskData.task) applyTaskView(taskData.task);
+      } catch (_) {
+        // The /chat response remains authoritative if polling is temporarily unavailable.
+      } finally {
+        taskPollInFlight = false;
+      }
+    }, 250);
+
     // Staged attachments ride with THIS message, then the tray clears.
     const attachmentIds = stagedAttachments.map((item) => item.id);
     const response = await fetch("/chat", {
@@ -1137,6 +1925,7 @@ async function sendMessage() {
     renderHistory();
 
   } finally {
+    if (taskPollTimer !== null) window.clearInterval(taskPollTimer);
     updateInputState(true);
   }
 }
@@ -1144,9 +1933,20 @@ async function sendMessage() {
 // Handle send button click
 sendButton.addEventListener("click", sendMessage);
 
+function resizeComposerInput() {
+  if (!inputField) return;
+  const inputStyle = getComputedStyle(inputField);
+  const minHeight = Number.parseFloat(inputStyle.minHeight) || 38;
+  const maxHeight = Number.parseFloat(inputStyle.maxHeight) || 180;
+  inputField.style.height = "auto";
+  const targetHeight = Math.min(maxHeight, Math.max(minHeight, inputField.scrollHeight));
+  inputField.style.height = targetHeight + "px";
+  inputField.style.overflowY = inputField.scrollHeight > maxHeight ? "auto" : "hidden";
+}
+
 // Handle Enter key: send on Enter, Shift+Enter for newline
 inputField.addEventListener("keydown", (event) => {
-  if (event.key === "Enter") {
+  if (event.key === "Enter" && !event.isComposing) {
     event.preventDefault();
 
     if (event.shiftKey) {
@@ -1159,6 +1959,8 @@ inputField.addEventListener("keydown", (event) => {
         inputField.value.substring(end);
       inputField.focus();
       inputField.setSelectionRange(start + 1, start + 1);
+      sendButton.disabled = !inputField.value.trim();
+      resizeComposerInput();
     } else {
       // Enter: send message
       sendMessage();
@@ -1178,6 +1980,8 @@ inputField.addEventListener("paste", (event) => {
     inputField.value.substring(end);
   inputField.focus();
   inputField.setSelectionRange(start + pastedText.length, start + pastedText.length);
+  sendButton.disabled = !inputField.value.trim();
+  resizeComposerInput();
   event.preventDefault();
 });
 
@@ -1185,6 +1989,7 @@ inputField.addEventListener("paste", (event) => {
 inputField.addEventListener("input", () => {
   const isEmpty = !inputField.value.trim();
   sendButton.disabled = isEmpty;
+  resizeComposerInput();
 });
 
 // Handle form submit: prevent default and send message

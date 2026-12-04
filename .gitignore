@@ -19,6 +19,8 @@ __pycache__/
 .build/
 dist/
 build/
+.test-results/
+graphify-out/
 
 # Local models
 models/
@@ -34,3 +36,6 @@ models/
 *.log
 # Chat attachment uploads (data-only, never committed)
 workspace/.tom-attachments/
+
+# Local runtime state
+workspace/.tom-state/

@@ -7,14 +7,16 @@
         "vercel",
         "neon",
         "databricks",
-        "vscode"
+        "vscode",
+        "visualstudio"
       ],
       "enabled": [
         "github",
         "vercel",
         "neon",
         "databricks",
-        "vscode"
+        "vscode",
+        "visualstudio"
       ]
     }
   }

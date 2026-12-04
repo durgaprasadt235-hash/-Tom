@@ -34,6 +34,8 @@ from tom.responses import TomResponse, ResponseGenerator
 from tom.speech import SpeechResult, SpeechSynthesizer
 from tom.weather import WeatherRequest, WeatherService
 
+from tom.workspace_client import WorkspaceClient
+
 
 class VoiceSession:
     """One-shot voice session orchestrator.
@@ -285,38 +287,56 @@ class VoiceSession:
         response is also passed to the local speech synthesizer once.  Speech
         failures are reported but do not replace the original TomResponse.
         """
-        interpreter = CommandInterpreter()
-        command = interpreter.interpret(text)
-        self._log(f"[Tom] Intent: {command.intent!r}" +
-                  (f", target: {command.target!r}" if command.target else ""))
+        # --- Step 1: Try the workspace backend ---
+        try:
+            client = WorkspaceClient()
+            ws = client.ask(text)
+            if ws.success and ws.text:
+                response_text = ws.text
+                # Record provider/model from backend if available
+                _provider = ws.provider or "tom-action-gateway"
+                _model = ws.model
+                self._log(f"[Tom] Backend reply: {response_text!r} "
+                          f"(provider={_provider}, model={_model})")
 
-        action_result: Optional[ActionResult] = None
-        if command.intent == "open_app":
-            executor = ActionExecutor()
-            action_result = executor.execute(command)
-            self._log(
-                f"[Tom] Action result: success={action_result.success}, "
-                f"{action_result.message}"
+                # Speak the backend response
+                if speak:
+                    speaker = SpeechSynthesizer(voice=voice)
+                    speech_result = speaker.speak(response_text)
+                    if not speech_result.success:
+                        self._log(
+                            f"[Tom] Speech synthesis warning: {speech_result.message}"
+                        )
+                # Return a TomResponse mimicking the backend shape
+                return TomResponse(
+                    success=True,
+                    text=response_text,
+                    intent=text.split()[0] if text else "",
+                    target=None,
+                )
+            # If backend returned no text or unsuccessful, fall through
+            self._log("[Tom] Backend returned no usable response; falling back to local processing")
+        except Exception as exc:
+            # If backend returned no text or unsuccessful, speak error and return (no local fallback)
+            if not ws.success or not ws.text:
+                error_msg = ws.error or "Backend returned no usable response"
+                self._log(f"[Tom] {error_msg}")
+                if speak:
+                    speaker = SpeechSynthesizer(voice=voice)
+                    speaker.speak(error_msg)
+                return TomResponse(
+                    success=False,
+                    text=error_msg,
+                    intent=text.split()[0] if text else "",
+                    target=None,
+                )
+            # Return a TomResponse mimicking the backend shape
+            return TomResponse(
+                success=True,
+                text=response_text,
+                intent=text.split()[0] if text else "",
+                target=None,
             )
-
-        generator = ResponseGenerator()
-        if command.intent == "weather":
-            if self._weather_service is None:
-                self._weather_service = WeatherService()
-            weather_result = self._weather_service.get_weather(command.weather_request or WeatherRequest())
-            response = generator.generate(command, weather_result=weather_result)
-        else:
-            response = generator.generate(command, action_result=action_result)
-        self._log(f"[Tom] Response: {response.text}")
-
-        if speak:
-            speaker = SpeechSynthesizer(voice=voice)
-            speech_result = speaker.speak(response.text)
-            if not speech_result.success:
-                self._log(f"[Tom] Speech synthesis warning: {speech_result.message}")
-
-        return response
-
     def run_spoken_response_once(
         self,
         *,

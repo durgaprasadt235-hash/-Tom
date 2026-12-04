@@ -6,6 +6,7 @@ const vscodeBridge = require("../plugins/vscode/vscode-bridge");
 const activityTracker = require("../plugins/runtime/activity-tracker");
 const { createRuntimeGateway, TOOLS: RUNTIME_TOOLS } = require("./runtime-controller");
 const workspaceRoot = require("./workspace-root");
+const agent = require("../agent");
 const editApprovalStore = require("./edit-approval-store");
 const { DEFAULT_PROJECT_ID } = require("../plugins/runtime/project-registry");
 
@@ -29,6 +30,16 @@ function createWorkspaceRuntime(context) {
     projectId: DEFAULT_PROJECT_ID,
     services: { web: { cwd: "web", host: "localhost", port: configuredWebPort(), healthPath: "/" } }
   });
+}
+
+// Governed directory listing: immediate children of an authorized workspace
+// directory, with the same path-validation/blocked-name/blocked-extension
+// boundaries that back /project and /file.
+function listProjectDirectoryHandler(relativePath) {
+  if (typeof relativePath !== "string") {
+    throw new Error("A valid directory path is required");
+  }
+  return agent.listProjectDirectory(relativePath);
 }
 
 let runtimeGateway = createWorkspaceRuntime(workspaceRoot.getWorkspaceContext());
@@ -93,7 +104,20 @@ const STATIC_TOOLS = {
 
   // Read-only, bridge-independent workspace structure discovery. Reuses the
   // bounded workspace tree reader and the read-only Git tool; writes nothing.
-  "workspace.discover": { name: "workspace.discover", description: "Discover the authorized workspace: identity, repository state, manifests, languages, frameworks, package managers and bounded composition evidence", capability: "workspace.discover", riskLevel: "read", handler: () => workspaceDiscovery.discoverWorkspace() }
+  "workspace.discover": { name: "workspace.discover", description: "Discover the authorized workspace: identity, repository state, manifests, languages, frameworks, package managers and bounded composition evidence", capability: "workspace.discover", riskLevel: "read", handler: () => workspaceDiscovery.discoverWorkspace() },
+  "workspace.list": {
+    name: "workspace.list",
+    description: "List immediate children of an authorized directory (lazy, governed)",
+    capability: "workspace.list",
+    riskLevel: "read",
+    requiresArgs: true,
+    handler: (args) => {
+      if (!args || typeof args.path !== "string") {
+        throw new Error("A 'path' argument (string) is required");
+      }
+      return listProjectDirectoryHandler(args.path);
+    }
+  }
 };
 
 const VSCODE_TOOLS = {

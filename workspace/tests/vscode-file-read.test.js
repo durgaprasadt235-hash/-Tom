@@ -68,6 +68,16 @@ test('readProjectFile enforces the 1 MB size limit', () => {
   }
 });
 
+test('readProjectFile rejects binary content instead of decoding it as text', () => {
+  const tmpFile = path.join(agent.DROP_ROOT, '__tom_binary_test.txt');
+  fs.writeFileSync(tmpFile, Buffer.from([0x54, 0x00, 0x4f, 0xff]));
+  try {
+    assert.throws(() => agent.readProjectFile('__tom_binary_test.txt'), /binary/i);
+  } finally {
+    fs.unlinkSync(tmpFile);
+  }
+});
+
 // --------------------------------------------------
 // vscode-bridge.readFile: reuses agent.js security, no duplicate logic
 // --------------------------------------------------

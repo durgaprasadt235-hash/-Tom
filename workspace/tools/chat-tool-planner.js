@@ -53,6 +53,14 @@ function extractExplicitFilePath(message) {
   return match ? match[1] : null;
 }
 
+// Extract multiple explicit project-relative paths for read-only inspection.
+// Keep extractExplicitFilePath unchanged for existing edit workflows.
+function extractExplicitFilePaths(message, maxFiles = 12) {
+  const pattern = new RegExp(EXPLICIT_FILE_PATH_PATTERN.source, "g");
+  const matches = String(message || "").matchAll(pattern);
+  return [...new Set(Array.from(matches, match => match[1]))].slice(0, maxFiles);
+}
+
 // Returns null when no file analysis is requested, otherwise:
 //   { mode: "explicit", path: "web/app/page.tsx" }
 //   { mode: "active" }                      -- resolve via vscode.file.active first
@@ -352,7 +360,9 @@ function createExecutionPlan(message) {
   const verification = planVerification(message);
 
   if (filePlan && filePlan.mode === "explicit") {
-    steps.push({ tool: "vscode.file.read", args: { path: filePlan.path }, riskLevel: "read" });
+    for (const path of extractExplicitFilePaths(message)) {
+      steps.push({ tool: "vscode.file.read", args: { path }, riskLevel: "read" });
+    }
   } else if (filePlan && filePlan.mode === "active") {
     if (!steps.some((step) => step.tool === "vscode.file.active")) {
       steps.unshift({ tool: "vscode.file.active", args: {}, riskLevel: "read" });
@@ -399,6 +409,7 @@ module.exports = {
   planVerification,
   planPostEditVerification,
   extractExplicitFilePath,
+  extractExplicitFilePaths,
   planExplicitReplacement,
   planEditProposal,
   planEditApproval

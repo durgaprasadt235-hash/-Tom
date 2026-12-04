@@ -6,6 +6,7 @@ const path = require("path");
 const { askNvidia } = require("./nvidia-router");
 
 const actionGateway = require("./tools/action-gateway");
+const registeredProjectStore = require("./tools/project-registry-store");
 const activityTracker = require("./plugins/runtime/activity-tracker");
 const { createExecutionPlan, planCodeInspection, planVerification, planPostEditVerification, planExplicitReplacement, planEditProposal, planEditApproval } = require("./tools/chat-tool-planner");
 const { sanitizeAndBoundHistory, findPendingApprovalId, executePlan } = require("./tools/agent-runtime");
@@ -17,6 +18,7 @@ const attachmentStore = require("./tools/attachment-store");
 const { filterDiagnostics, renderPostEditVerification } = require("./tools/post-edit-verification");
 const { stripChainOfThought } = require("./tools/response-sanitizer");
 const editApprovalStore = require("./tools/edit-approval-store");
+const { createConversationStore } = require("./tools/conversation-store");
 const patchValidator = require("./tools/patch-validator");
 const { buildProjectContext } = require("./tools/context-builder");
 
@@ -48,6 +50,13 @@ app.use((req, res, next) => {
 // Every request keeps the immutable workspace context it started under.
 // A later activation cannot make an in-flight request dynamically retarget.
 app.use((req, res, next) => workspaceRoot.runWithWorkspaceContext(next));
+
+
+// Serve the already-installed Monaco AMD bundle and its language workers.
+app.use("/monaco/vs", express.static(
+  path.join(__dirname, "node_modules/monaco-editor/min/vs"),
+  { index: false }
+));
 
 
 // ---------------------------------------
@@ -541,6 +550,13 @@ app.post("/chat", async (req, res) => {
       return staleWorkspaceTask(res);
     }
 
+    // BEGIN/GET conversation linked to this task (reuses existing conversation if task already has one)
+    const conversationRoot = workspaceRoot.getOperationWorkspaceContext().root;
+    const conversationIdFromBody = typeof req.body.conversationId === "string" ? req.body.conversationId.trim() : "";
+    const convStore = createConversationStore(path.join(workspaceRoot.getOperationWorkspaceContext().root, ".tom-state", "conversations.sqlite"));
+    const convResult = convStore.begin({root: conversationRoot, taskId, conversationId: conversationIdFromBody, source: 'desktop-voice', message: message.trim(), attachmentIds: Array.isArray(req.body.attachmentIds) ? req.body.attachmentIds : []});
+    const conversationId = convResult.conversation.id;
+
     // ONE exit path: every payload (success, denial, approval, error) leaves
     // with a fresh authoritative task view, and the task state advances here:
     // an approval-bearing response waits for approval, anything else completes.
@@ -624,6 +640,7 @@ app.post("/chat", async (req, res) => {
         reply: gate.reason + ". No action was started. Use Resume to continue this task, or start a new task.",
         provider: "tom-task-control",
         taskControl: gate,
+        conversation: { id: conversationId },
         toolEvidence: [],
         toolActivity: [],
         toolsUsed: []
@@ -1332,6 +1349,8 @@ app.post("/chat", async (req, res) => {
       historyMessages:
         safeHistory.length + 1,
 
+      conversation: { id: conversationId },
+
       executionPlan,
 
       toolEvidence: boundedEvidence,
@@ -1752,6 +1771,27 @@ const pluginManager = require('./plugins/runtime/plugin-manager');
 const projectRegistry = require('./plugins/runtime/project-registry');
 const vscodeBridge = require('./plugins/vscode/vscode-bridge');
 const { buildWorkspaceHealth } = require('./plugins/runtime/workspace-health');
+const workspacePicker = require('./tools/workspace-picker');
+let projectAttachInFlight = false;
+let forceProjectAttachBusyForTests = false;
+
+let projectActivationInFlight = false;
+let forceProjectActivationBusyForTests = false;
+
+function isLoopbackHost(hostname) {
+  const normalized = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '');
+  return normalized === 'localhost' || normalized === '127.0.0.1' || normalized === '::1';
+}
+
+function hasLocalOrigin(req) {
+  const origin = req.get('origin');
+  if (!origin) return true;
+  try {
+    return isLoopbackHost(new URL(origin).hostname);
+  } catch (_) {
+    return false;
+  }
+}
 
 function formatWorkspaceHealthResponse(health) {
   return {
@@ -1773,6 +1813,156 @@ function requireKnownProject(req, res, next) {
   }
   next();
 }
+
+app.get('/projects', (req, res) => {
+  if (!hasLocalOrigin(req)) return res.status(403).json({ ok: false, error: 'Forbidden origin' });
+  try {
+    const activeRoot = workspaceRoot.getWorkspaceContext().root;
+    const projects = registeredProjectStore.listProjects()
+      .sort((left, right) => (right.lastOpenedAt || '').localeCompare(left.lastOpenedAt || '') || left.name.localeCompare(right.name))
+      .map(({ id, name, root }) => ({ id, name, root, active: root === activeRoot }));
+    const activeProject = projects.find((project) => project.active);
+    return res.json({ activeId: activeProject ? activeProject.id : null, projects });
+  } catch (error) {
+    console.error('[Project Registry Error]', error);
+    return res.status(500).json({ ok: false, error: 'Project registry is unavailable' });
+  }
+});
+
+app.post('/projects/attach', async (req, res) => {
+  if (!hasLocalOrigin(req)) {
+    return res.status(403).json({ ok: false, error: 'Forbidden origin' });
+  }
+
+  if (req.body && (
+    Object.prototype.hasOwnProperty.call(req.body, 'path') ||
+    Object.prototype.hasOwnProperty.call(req.body, 'root')
+  )) {
+    return res.status(400).json({
+      ok: false,
+      error: 'Project attachment requires trusted folder selection'
+    });
+  }
+
+  if (projectAttachInFlight || forceProjectAttachBusyForTests) {
+    return res.status(409).json({
+      ok: false,
+      error: 'Project attachment is already in progress'
+    });
+  }
+
+  projectAttachInFlight = true;
+
+  try {
+    const selection = await workspacePicker.chooseWorkspaceDirectory();
+
+    if (!selection || selection.cancelled) {
+      return res.json({ ok: true, cancelled: true });
+    }
+
+    let project;
+
+    try {
+      project = await registeredProjectStore.addProject(selection.path);
+    } catch (error) {
+      if (error.code === 'DUPLICATE_ROOT') {
+        return res.status(409).json({
+          ok: false,
+          error: 'Project is already registered'
+        });
+      }
+
+      if (error.code === 'REGISTRY_CORRUPT') {
+        return res.status(500).json({
+          ok: false,
+          error: 'Project registry is unavailable'
+        });
+      }
+
+      return res.status(422).json({
+        ok: false,
+        error: 'Selected folder is not a valid project'
+      });
+    }
+
+    return res.json({
+      ok: true,
+      cancelled: false,
+      project
+    });
+
+  } catch (error) {
+    console.error('[Project Attachment Error]', error);
+    return res.status(500).json({
+      ok: false,
+      error: 'Project attachment failed'
+    });
+  } finally {
+    projectAttachInFlight = false;
+  }
+});
+
+app.post('/projects/:projectId/activate', async (req, res) => {
+  if (!hasLocalOrigin(req)) return res.status(403).json({ ok: false, error: 'Forbidden origin' });
+  if (req.body && (Object.prototype.hasOwnProperty.call(req.body, 'path') ||
+      Object.prototype.hasOwnProperty.call(req.body, 'root'))) {
+    return res.status(400).json({ ok: false, error: 'Project activation accepts an ID only' });
+  }
+  if (projectActivationInFlight || forceProjectActivationBusyForTests) {
+    return res.status(409).json({ ok: false, error: 'Project activation is already in progress' });
+  }
+
+  projectActivationInFlight = true;
+  try {
+    let project;
+    try {
+      project = registeredProjectStore.getProjectById(req.params.projectId);
+    } catch (error) {
+      console.error('[Project Registry Error]', error);
+      return res.status(500).json({ ok: false, error: 'Project registry is unavailable' });
+    }
+    if (!project) return res.status(404).json({ ok: false, error: 'Unknown project' });
+
+    let validated;
+    try {
+      validated = workspaceRoot.validateWorkspaceRoot(project.root, 'registry-activation');
+    } catch (_) {
+      return res.status(410).json({ ok: false, error: 'Project folder is no longer available' });
+    }
+
+    const previous = workspaceRoot.getWorkspaceContext();
+    if (previous.root !== validated.root) {
+      try {
+        await actionGateway.activateWorkspace(validated.root);
+      } catch (error) {
+        console.error('[Project Activation Error]', error);
+        return res.status(422).json({ ok: false, error: 'Project activation failed' });
+      }
+    }
+
+    const active = workspaceRoot.getWorkspaceContext();
+    try {
+      await registeredProjectStore.setActiveProject(project.id);
+    } catch (error) {
+      console.error('[Project Registry Persistence Error]', error);
+      return res.status(500).json({
+        ok: false,
+        error: 'Project activated but registry could not be saved',
+        partial: true,
+        project: { id: project.id, name: project.name, root: validated.root },
+        generation: active.generation
+      });
+    }
+
+    return res.json({
+      ok: true,
+      project: { id: project.id, name: project.name, root: validated.root },
+      generation: active.generation
+    });
+  } finally {
+    projectActivationInFlight = false;
+  }
+});
 
 function requireKnownPlugin(req, res, next) {
   if (!pluginRegistry.validatePluginId(req.params.pluginId)) {
@@ -2156,4 +2346,13 @@ if (require.main === module) {
   startServer();
 }
 
-module.exports = { app, startServer, findUnauthorizedExecutionAttempt, findUnresolvedServiceRequest, taskStore };
+module.exports = {
+  app,
+  startServer,
+  findUnauthorizedExecutionAttempt,
+  findUnresolvedServiceRequest,
+  taskStore,
+  isLoopbackHost,
+  setProjectAttachForTests: (busy) => { forceProjectAttachBusyForTests = Boolean(busy); },
+  setProjectActivateForTests: (busy) => { forceProjectActivationBusyForTests = Boolean(busy); }
+};
