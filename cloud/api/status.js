@@ -28,6 +28,6 @@ module.exports = async (req, res) => {
       provider: 'nvidia',
       status: process.env.NVIDIA_API_KEY ? 'configured' : 'not_configured'
     },
-    endpoints: ['/api/health', '/api/status', '/api/app', '/api/state', '/api/projects', '/api/project', '/api/task', '/api/chat', '/api/plugins', '/api/topology', '/api/unavailable']
+    endpoints: ['/api/health', '/api/status', '/api/state', '/api/chat']
   });
 };

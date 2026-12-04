@@ -67,7 +67,7 @@ test('GET /api/status returns only a database status enum, never credentials', a
     assert.equal(body.database.provider, 'neon');
     assert.equal(body.database.status, 'not_configured');
     assert.equal(body.localAgent.status, 'not_paired');
-    assert.deepEqual(body.endpoints, ['/api/health', '/api/status', '/api/app', '/api/state', '/api/projects', '/api/project', '/api/task', '/api/chat', '/api/plugins', '/api/topology', '/api/unavailable']);
+    assert.deepEqual(body.endpoints, ['/api/health', '/api/status', '/api/state', '/api/chat']);
     const serialized = JSON.stringify(body);
     for (const banned of ['postgres', 'neon.tech', 'SUPERSECRET', 'connection string']) {
       assert.ok(!serialized.includes(banned), `status payload must not contain ${banned}`);
