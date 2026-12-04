@@ -24,6 +24,6 @@ module.exports = async (req, res) => {
     localAgent: {
       status: 'not_paired'
     },
-    endpoints: ['/api/health', '/api/status', '/api/app']
+    endpoints: ['/api/health', '/api/status', '/api/app', '/api/projects', '/api/project', '/api/task', '/api/chat', '/api/plugins', '/api/topology', '/api/unavailable']
   });
 };

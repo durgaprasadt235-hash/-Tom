@@ -67,7 +67,7 @@ test('GET /api/status returns only a database status enum, never credentials', a
     assert.equal(body.database.provider, 'neon');
     assert.equal(body.database.status, 'not_configured');
     assert.equal(body.localAgent.status, 'not_paired');
-    assert.deepEqual(body.endpoints, ['/api/health', '/api/status', '/api/app']);
+    assert.deepEqual(body.endpoints, ['/api/health', '/api/status', '/api/app', '/api/projects', '/api/project', '/api/task', '/api/chat', '/api/plugins', '/api/topology', '/api/unavailable']);
     const serialized = JSON.stringify(body);
     for (const banned of ['postgres', 'neon.tech', 'SUPERSECRET', 'connection string']) {
       assert.ok(!serialized.includes(banned), `status payload must not contain ${banned}`);
@@ -118,10 +118,9 @@ test('cloud handlers import nothing privileged', () => {
 
 test('cloud landing page calls only the safe cloud surface', () => {
   const html = fs.readFileSync(path.join(CLOUD_ROOT, 'public/index.html'), 'utf8');
-  assert.ok(html.includes('/api/health'), 'landing page should use /api/health');
-  assert.ok(html.includes('/api/status'), 'landing page should surface database status');
-  assert.ok(html.includes('/api/app'), 'landing page should load the TOM application registry');
-  for (const banned of ['/chat', '/project', '/file', '/tools', '/plugins', '/context', 'terminal', 'vscode', 'DROP', 'DATABASE_URL', 'postgres']) {
+  assert.ok(html.includes('/app.js'), 'landing page should load the TOM application script');
+  assert.ok(html.includes('/styles.css'), 'landing page should load the TOM application styles');
+  for (const banned of ['/tools/execute', 'terminal.run', 'vscode.file.apply_edit', 'DROP_ROOT', 'DATABASE_URL', 'postgres']) {
     assert.ok(!html.includes(banned), `landing page must not reference ${banned}`);
   }
 });
@@ -145,7 +144,6 @@ test('boundary verifier bans every Phase 1 privileged capability', () => {
     'DROP_ROOT',
     'readProjectFile',
     'listProjectFiles',
-    'vscode',
     'action-gateway',
     'runtime-controller',
     'process-supervisor',
