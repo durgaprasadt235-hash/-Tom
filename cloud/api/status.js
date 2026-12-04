@@ -24,6 +24,10 @@ module.exports = async (req, res) => {
     localAgent: {
       status: 'not_paired'
     },
-    endpoints: ['/api/health', '/api/status', '/api/app', '/api/projects', '/api/project', '/api/task', '/api/chat', '/api/plugins', '/api/topology', '/api/unavailable']
+    model: {
+      provider: 'nvidia',
+      status: process.env.NVIDIA_API_KEY ? 'configured' : 'not_configured'
+    },
+    endpoints: ['/api/health', '/api/status', '/api/app', '/api/state', '/api/projects', '/api/project', '/api/task', '/api/chat', '/api/plugins', '/api/topology', '/api/unavailable']
   });
 };
