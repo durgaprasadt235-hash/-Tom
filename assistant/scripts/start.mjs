@@ -44,8 +44,6 @@ function vendorWasm() {
   }
 }
 
-const writes = process.argv.includes('--writes')
-
 // A dim label per process, so the interleaved logs stay readable.
 const paint = (tag, colour) => (line) =>
   line
@@ -104,20 +102,13 @@ process.on('SIGTERM', () => shutdown(0))
  * somewhere neither half reports. Passing the port through closes that gap
  * without widening what the bridge trusts by default.
  */
-const port = process.env.PORT
-const bridgeEnv = writes ? { TOM_ALLOW_WRITES: '1' } : {}
-if (port) {
-  bridgeEnv.TOM_ALLOWED_ORIGINS = `http://localhost:${port},http://127.0.0.1:${port}`
-  console.log(`  serving the face on port ${port}; the bridge will accept it.\n`)
-}
-
 vendorWasm()
 
-console.log('\nT.O.M. starting — the brain and the face.\n')
-run('bridge', 'node', ['bridge/server.mjs'], '36', bridgeEnv)
+console.log('\nTOM Assistant starting — workspace gateway mode.\n')
+console.log('Run the TOM workspace server on port 3001; this interface sends requests through its task and approval gateway.\n')
 // npm is a shell script on most systems; call the vite binary directly so we do
 // not need shell:true (which would break the argument handling above).
-run('face', process.execPath, ['node_modules/vite/bin/vite.js'], '35', { VITE_BACKEND: 'bridge' })
+run('face', process.execPath, ['node_modules/vite/bin/vite.js'], '35', { VITE_BACKEND: 'workspace' })
 
 console.log(
   '\nWhen it says the dev server is ready, open the URL it prints in Chrome,\n' +

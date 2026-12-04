@@ -177,6 +177,21 @@ app.use(
   )
 );
 
+app.get("/assistant/status", (_req, res) => {
+  return res.json({
+    ok: true,
+    service: "tom-assistant",
+    backend: "workspace",
+    gateway: "action-gateway"
+  });
+});
+
+const assistantDist = path.join(__dirname, "..", "assistant", "dist");
+app.use("/assistant", express.static(assistantDist));
+app.get("/assistant/", (_req, res) => {
+  return res.type("html").send("<!doctype html><title>TOM Assistant</title><p>TOM Assistant is available through the TOM workspace gateway. Build the assistant interface to serve it here.</p>");
+});
+
 
 // ---------------------------------------
 // GIT TOOL SELECTION (deterministic, Phase 2)

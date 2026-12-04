@@ -1,16 +1,12 @@
-# Integrated TOM assistant
+# TOM Assistant
 
-This module was imported from the folder named Jarvis. Use `npm start` from the parent TOM folder for the canonical workspace and voice interface at `/assistant/`. It defaults to TOM’s existing provider and task/approval gateway.
+Use `npm start` from the parent TOM folder for the canonical workspace and voice interface at `/assistant/`. It defaults to TOM’s existing provider and task/approval gateway.
 
-Running `npm start` inside this module explicitly launches the original independent Claude bridge mode. That mode has its own session and does not share TOM workspace approvals or history. The original module documentation follows.
+# TOM Assistant
 
-# T.O.M.
-
-A browser voice assistant with an Iron Man holographic interface. Say
-**"Hey Tom"**, he wakes, listens, and does real things through your tools —
-searches the web, generates images, drives your phone, reads your mail. The face
-is a web page (React + Vite + Three.js + custom GLSL). The brain is Claude Code,
-run headless as a library.
+A browser voice assistant for TOM. Say **"Hey Tom"**, and requests go through
+the TOM workspace task and approval gateway. The face is a web page
+(React + Vite + Three.js + custom GLSL).
 
 **The only subscription you need is Claude Code.** No API keys, no OpenAI
 account, no cloud bill — the brain runs on your existing Claude Code login, and
@@ -66,7 +62,7 @@ npm install
 Terminal 1 — the brain:
 
 ```bash
-npm run bridge
+npm start
 ```
 
 Terminal 2 — the face:
@@ -213,7 +209,7 @@ chose.
 
 ## The boot sequence
 
-Power-up plays a four-beat Iron Man start-up (`src/ui/Boot.tsx`): an
+Power-up plays a four-beat TOM Assistant start-up (`src/ui/Boot.tsx`): an
 "INITIATING SYSTEM" status bar with a segmented progress bar and boot log; then
 concentric reticle rings resolving into "J.A.R.V.I.S"; then a suit schematic;
 then the triangular arc reactor lighting up — with a start-up sound under it
@@ -223,65 +219,24 @@ then the triangular arc reactor lighting up — with a start-up sound under it
 
 ## Configuration
 
-Everything is optional in bridge mode. Frontend settings live in `.env.local`
-(copy `.env.example`); bridge settings are environment variables.
-
-### Bridge
-
-| Variable | Default | Effect |
-|---|---|---|
-| `TOM_BRIDGE_PORT` | `8787` | Port for the WebSocket + HTTP endpoints |
-| `TOM_MODEL` | `claude-opus-5` | Model to run |
-| `TOM_EFFORT` | `medium` | Reasoning effort |
-| `TOM_ALLOW_WRITES` | off | `1` allows effectful tools (see below) |
-| `TOM_ALLOWED_ORIGINS` | local dev | Extra WebSocket origins to accept |
-| `TOM_ALLOW_NO_ORIGIN` | off | Accept connections with no `Origin` header |
-| `TOM_FILE_ROOTS` | — | Roots the `/file` endpoint may serve from |
-| `TOM_VOICE_ID` | — | ElevenLabs voice id |
-| `ELEVENLABS_API_KEY` | — | Optional; enables the ElevenLabs voice + Scribe |
+TOM Assistant runs in workspace gateway mode. Requests go to the TOM workspace
+server on port 3001, which applies task, approval and Action Gateway rules.
 
 ### Frontend (`.env.local`)
 
 | Variable | Effect |
 |---|---|
-| `VITE_BACKEND` | `bridge` (default) or `direct` |
-| `VITE_BRIDGE_URL` | Where to reach the bridge |
+| `VITE_BACKEND` | `workspace` only |
 | `VITE_TTS_ENGINE` | `system` or `kokoro` |
 | `VITE_KOKORO_VOICE` | Voice for the Kokoro engine |
 | `VITE_USE_ELEVENLABS` | Force the ElevenLabs voice on |
-| `VITE_ANTHROPIC_API_KEY` | Direct mode only |
-
-### Adding an ElevenLabs key
-
-You do not have to touch a flag. Either:
-
-- Set `ELEVENLABS_API_KEY` on the bridge before starting it, **or**
-- Add the key to your `elevenlabs` MCP server's env in `~/.claude.json` — the
-  bridge reads it from there too.
-
-Either way, `/health` starts reporting the capability, the browser picks it up on
-the next boot, and both the voice and transcription upgrade automatically.
 
 ---
 
 ## Enabling actions
 
-The tool gate starts **read-only**. Search, generation and lookups run freely;
-anything effectful — send, tap, delete, install, pay — is denied. Voice is a poor
-interface for a confirmation dialog, so the decision is made ahead of time in
-`decideTool()` in `bridge/server.mjs`, not at the moment of use. The bridge sets
-`settingSources: []`, which makes its own gate the only authority — filesystem
-settings and any global `bypassPermissions` cannot override it.
-
-To allow effectful tools (phone, browser driving, sending), run the bridge this
-way instead:
-
-```bash
-npm run bridge:writes
-```
-
-> Read `decideTool()` before you do. *"Hey Tom, clean up my downloads folder"*
-> means something rather different with writes enabled.
+Actions are enabled only through TOM workspace approvals and the Action
+Gateway. The assistant interface does not launch an independent write bridge.
 
 ---
 
@@ -294,8 +249,7 @@ Press **T** for a one-line audio self-test.
 **No voice at all.** You must be in **Chrome or Edge**, in a **real browser
 window** (not an embedded preview), and you must have **allowed the microphone**.
 
-**Bridge not reachable.** Check that `npm run bridge` is still running in its
-terminal, and that nothing else is holding port `8787`.
+**TOM workspace not reachable.** Check that the TOM workspace server is running on port `3001`.
 
 ---
 

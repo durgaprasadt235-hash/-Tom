@@ -49,10 +49,7 @@ function flag(name: string, raw: unknown, fallback: boolean): boolean {
 /**
  * Which brain to use.
  *
- *   'bridge' — run `npm run bridge` alongside the app. Authenticates off your
- *              existing Claude Code login (no API key), and every MCP server in
- *              your Claude Code config is available to TOM, including local
- *              ones like higgsfield, elevenlabs, android and playwright.
+ *   'workspace' — requests go through the TOM workspace task and approval gateway.
  *
  *   'direct' — the browser calls the Claude API itself. Nothing to run and it
  *              deploys as a static site, but it needs VITE_ANTHROPIC_API_KEY in
@@ -61,7 +58,7 @@ function flag(name: string, raw: unknown, fallback: boolean): boolean {
 export const BACKEND: 'workspace' | 'bridge' | 'direct' = choice(
   'VITE_BACKEND',
   import.meta.env.VITE_BACKEND,
-  ['workspace', 'bridge', 'direct'] as const,
+  ['workspace'] as const,
   'workspace',
 )
 
@@ -193,7 +190,7 @@ export type McpServer = {
  * it is not fine for anything public. The bridge backend (the default) reads
  * none of this — it uses your Claude Code MCP config, where the secrets stay on
  * your machine — so if you want these integrations without the exposure, run
- * `npm run bridge` instead of filling in this block.
+ * the TOM workspace gateway instead of filling in this block.
  */
 export const MCP_SERVERS: McpServer[] = [
   // The single highest-leverage integration: one URL, ~8,000 apps, managed
