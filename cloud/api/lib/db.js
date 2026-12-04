@@ -29,7 +29,7 @@ async function checkDatabaseStatus(env = process.env) {
 
   let timer = null;
   try {
-    const probe = sql('SELECT 1');
+    const probe = sql`SELECT 1`;
     const timeout = new Promise((_, reject) => {
       timer = setTimeout(() => reject(new Error('database probe timed out')), PROBE_TIMEOUT_MS);
       if (timer.unref) timer.unref();
