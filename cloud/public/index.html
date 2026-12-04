@@ -31,7 +31,16 @@
     <div class="status">Cloud health: <span id="health">checking…</span></div>
   </header>
   <div class="layout">
-    <nav id="nav" aria-label="TOM modules"></nav>
+    <nav id="nav" aria-label="TOM modules">
+      <button type="button" data-id="home" class="active">Home</button>
+      <button type="button" data-id="command">Command</button>
+      <button type="button" data-id="projects">Projects</button>
+      <button type="button" data-id="assistant">Assistant</button>
+      <button type="button" data-id="approvals">Approvals</button>
+      <button type="button" data-id="activity">Activity</button>
+      <button type="button" data-id="connections">Connections</button>
+      <button type="button" data-id="settings">Settings</button>
+    </nav>
     <main>
       <section class="card">
         <h2 id="moduleTitle">Home</h2>
@@ -45,7 +54,13 @@
       </section>
       <section class="card" style="margin-top:14px">
         <h2>Built-ins</h2>
-        <ul id="builtIns"></ul>
+        <ul id="builtIns">
+          <li>Requirement Designer — configuration_required</li>
+          <li>MCP Gateway — configuration_required</li>
+          <li>Tunnel Manager — configuration_required</li>
+          <li>RAG Knowledge — configuration_required</li>
+          <li>Agents — configuration_required</li>
+        </ul>
       </section>
     </main>
   </div>
@@ -87,15 +102,9 @@
       try {
         const app = await (await fetch('/api/app')).json();
         document.getElementById('assistant').textContent = app.assistant.name + ': ' + app.assistant.status;
-        const nav = document.getElementById('nav');
-        nav.innerHTML = '';
         app.modules.forEach((module, index) => {
-          const button = document.createElement('button');
-          button.type = 'button';
-          button.dataset.id = module.id;
-          button.textContent = module.label;
-          button.addEventListener('click', () => setModule(module));
-          nav.appendChild(button);
+          const button = document.querySelector('#nav button[data-id="' + module.id + '"]');
+          if (button) button.addEventListener('click', () => setModule(module));
           if (index === 0) setModule(module);
         });
         const list = document.getElementById('builtIns');
