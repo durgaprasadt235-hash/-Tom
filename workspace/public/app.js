@@ -1731,6 +1731,8 @@ async function askTomAboutFile() {
 const tomContextChips = document.getElementById("tomContextChips");
 const tomContext = document.getElementById("tomContext");
 let activeFileContext = null;
+let activeProjectName = "Drop";
+let PROJECT_ID = "drop";
 
 function renderContextChips() {
   if (!tomContextChips) return;
@@ -1739,7 +1741,7 @@ function renderContextChips() {
 
   if (!activeFileContext) {
     tomContextChips.hidden = true;
-    if (tomContext) tomContext.textContent = "Project: Drop";
+    if (tomContext) tomContext.textContent = "Project: " + activeProjectName;
     return;
   }
 
@@ -1775,6 +1777,60 @@ function setActiveFileContext(fileName) {
   activeFileContext = fileName;
   renderContextChips();
 }
+
+function setActiveProject(project) {
+  if (!project) return;
+  PROJECT_ID = project.id;
+  activeProjectName = project.name || project.id;
+  renderContextChips();
+}
+
+async function loadActiveProject() {
+  try {
+    const response = await fetch("/projects");
+    if (!response.ok) return;
+    const data = await response.json();
+    const active = (data.projects || []).find((project) => project.id === data.activeProjectId) || (data.projects || [])[0];
+    setActiveProject(active);
+  } catch (_) { /* Project label remains at the last known value. */ }
+}
+
+async function submitProject(pathname, body) {
+  const status = document.getElementById("projectConnectStatus");
+  if (status) status.textContent = "Working...";
+  try {
+    const response = await fetch(pathname, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Project request failed");
+    setActiveProject(data.project);
+    if (status) status.textContent = "Active: " + data.project.name;
+  } catch (error) {
+    if (status) status.textContent = error.message;
+  }
+}
+
+const projectConnectButton = document.getElementById("projectConnectButton");
+if (projectConnectButton) {
+  projectConnectButton.addEventListener("click", () => {
+    const rootPath = document.getElementById("projectConnectPath")?.value || "";
+    submitProject("/projects/connect", { rootPath });
+  });
+}
+
+const projectCreateButton = document.getElementById("projectCreateButton");
+if (projectCreateButton) {
+  projectCreateButton.addEventListener("click", () => {
+    const parentPath = document.getElementById("projectCreateParent")?.value || "";
+    const folderName = document.getElementById("projectCreateFolder")?.value || "";
+    submitProject("/projects/create", { parentPath, folderName });
+  });
+}
+
+loadActiveProject();
 
 // ---------------------------------------
 // DESKTOP PANEL RESIZE (draggable divider)
@@ -1883,7 +1939,7 @@ const installedGrid = document.getElementById("installedGrid");
 const installedSummary = document.getElementById("installedSummary");
 const topologyCanvas = document.getElementById("topologyCanvas");
 
-const PROJECT_ID = "drop";
+// PROJECT_ID is declared with the active project state above.
 
 // Billing mode display labels
 const BILLING_LABELS = {

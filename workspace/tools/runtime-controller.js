@@ -2,19 +2,26 @@ const crypto = require('node:crypto');
 const policy = require('./command-policy');
 const { launch, delay } = require('./process-supervisor');
 const probes = require('./runtime-probes');
+const approvalStore = require('./approval-store');
+const contracts = require('./contracts');
+const persistence = require('./persistence');
+const projectConfig = require('./project-config');
 
 const MUTATIONS = ['terminal.run', 'terminal.cancel', 'runtime.start', 'runtime.stop', 'runtime.restart'];
 const READS = ['terminal.discover', 'terminal.status', 'runtime.status', 'runtime.logs', 'runtime.health', 'runtime.port', 'runtime.openApp'];
 const TOOLS = [...MUTATIONS, ...READS, 'execution.approve', 'execution.reject'];
 // Factory configuration is trusted application configuration, never tool/request arguments.
-function createRuntimeGateway({ root, projectId = 'drop', services = { web: { cwd: 'web', host: 'localhost', port: 5173, healthPath: '/' } },
+function createRuntimeGateway({ root, projectId = projectConfig.PROJECT_ID, services = { web: { cwd: 'web', host: 'localhost', port: 5173, healthPath: '/' } },
   timeoutMs = 120000, startupMs = 15000, graceMs = 500, maxBytes = 256 * 1024, approvalMs = 300000,
   executable = 'npm' }) {
   for (const value of [timeoutMs, startupMs, graceMs, maxBytes, approvalMs]) {
     if (!Number.isSafeInteger(value) || value <= 0) throw new Error('Runtime limits must be positive integers');
   }
   services = JSON.parse(JSON.stringify(services));
-  const approvals = new Map(), processes = new Map(), commands = new Map(), locks = new Set();
+  // Approvals live in the unified persisted approval store (Phase A);
+  // processes/commands remain live runtime registries by nature.
+  const processes = new Map(), commands = new Map(), locks = new Set();
+  const pendingRuntimeApprovals = () => persistence.approvals.listPending().filter(a => a.kind === 'runtime');
   const clone = value => JSON.parse(JSON.stringify(value));
   const error = (tool, message) => ({ success: false, tool, error: message });
   // Browser destinations are a closed server-owned allowlist. A request, tool
@@ -99,21 +106,44 @@ function createRuntimeGateway({ root, projectId = 'drop', services = { web: { cw
       previousExecutionId: record?.handle?.snapshot().executionId || null };
   }
   function cleanApprovals() {
-    for (const [id, item] of approvals) if (item.expires <= Date.now()) approvals.delete(id);
+    approvalStore.expireStale();
   }
   function propose(tool, args, context = {}) {
     cleanApprovals();
-    if (approvals.size >= 100) throw new Error('Pending approval limit reached');
+    if (pendingRuntimeApprovals().length >= 100) throw new Error('Pending approval limit reached');
     const action = prepare(tool, args);
-    const approvalId = crypto.randomUUID(), expires = Date.now() + approvalMs;
     // Approvals proposed for a chat task are bound to that task's authority
     // revision. Editing the task instruction afterwards (new user authority)
     // makes these approvals permanently stale — checked at approve time.
     const bound = context && typeof context.taskId === 'string' && Number.isInteger(context.revision)
-      ? { context: { taskId: context.taskId, revision: context.revision } } : {};
-    approvals.set(approvalId, { action, args: clone(args), expires, ...bound });
-    return { status: 'pending_approval', riskLevel: 'consequential', approvalId,
-      expiresAt: new Date(expires).toISOString(), action: clone(action) };
+      ? { taskId: context.taskId, revision: context.revision } : { taskId: null, revision: null };
+    const approval = approvalStore.create({ kind: 'runtime', projectId,
+      binding: { action, args: clone(args) }, ttlMs: approvalMs, ...bound });
+    return { status: 'pending_approval', riskLevel: 'consequential', approvalId: approval.id,
+      expiresAt: approval.expiresAt, action: clone(action) };
+  }
+  // Canonical execution + evidence recording (Phase A): every executed
+  // action persists an Execution and an Evidence record derived from the
+  // tool's actual output, plus an audit entry.
+  function recordExecution(action, result, approvalId = null) {
+    try {
+      const exitCode = Number.isInteger(result?.exitCode) ? result.exitCode : null;
+      const status = result?.state === 'FAILED' || (exitCode !== null && exitCode !== 0) ? 'failed'
+        : result?.reason === 'cancelled' ? 'cancelled' : 'succeeded';
+      const execution = contracts.makeExecution({ tool: action.tool, projectId,
+        approvalId, inputs: action, status, finishedAt: new Date().toISOString() });
+      persistence.executions.insert(execution);
+      const evidence = contracts.makeEvidence({ executionId: execution.id, tool: action.tool, projectId,
+        inputsHash: execution.inputsHash,
+        result: result && typeof result === 'object' ? { state: result.state || null, reason: result.reason || null } : null,
+        stdout: typeof result?.stdout === 'string' ? result.stdout : null,
+        stderr: typeof result?.stderr === 'string' ? result.stderr : null,
+        exitCode,
+        verification: contracts.makeVerification({ outcome: status === 'succeeded' ? 'passed' : 'failed' }) });
+      persistence.evidence.insert(evidence);
+      persistence.audit.append({ event: 'execution.finished', entityType: 'execution', entityId: execution.id,
+        detail: { tool: action.tool, status, exitCode } });
+    } catch { /* evidence recording must never mask the execution result */ }
   }
   async function health(record) {
     const state = serviceView(record);
@@ -169,14 +199,21 @@ function createRuntimeGateway({ root, projectId = 'drop', services = { web: { cw
       for (const [id, handle] of commands) if (commands.size >= 50 && !handle.alive) commands.delete(id);
       const handle = launch(action, { timeoutMs, maxBytes, graceMs, executable });
       commands.set(handle.snapshot().executionId, handle);
-      return handle.done;
+      const result = await handle.done;
+      recordExecution(action, result);
+      return result;
     }
     if (locks.has(action.serviceId)) throw new Error('Service operation already in progress');
     locks.add(action.serviceId);
     try {
-      if (action.tool === 'runtime.stop') return await stop(processes.get(action.serviceId));
-      if (action.tool === 'runtime.restart' && processes.has(action.serviceId)) await stop(processes.get(action.serviceId));
-      return await start(action);
+      let result;
+      if (action.tool === 'runtime.stop') result = await stop(processes.get(action.serviceId));
+      else {
+        if (action.tool === 'runtime.restart' && processes.has(action.serviceId)) await stop(processes.get(action.serviceId));
+        result = await start(action);
+      }
+      recordExecution(action, result);
+      return result;
     } finally { locks.delete(action.serviceId); }
   }
   async function executeTool(tool, args = {}, context = {}) {
@@ -186,20 +223,27 @@ function createRuntimeGateway({ root, projectId = 'drop', services = { web: { cw
       if (MUTATIONS.includes(tool)) data = propose(tool, args, context);
       else if (tool === 'execution.approve' || tool === 'execution.reject') {
         policy.plainArgs(args, ['approvalId']);
-        const pending = approvals.get(args.approvalId);
-        if (!pending) throw new Error('Unknown or consumed approval');
-        approvals.delete(args.approvalId); // Single use, including rejected/stale/failed actions.
-        if (pending.expires <= Date.now()) throw new Error('Approval expired');
-        if (tool === 'execution.reject') data = { status: 'rejected', approvalId: args.approvalId, action: pending.action };
-        else {
+        const pending = approvalStore.get(args.approvalId);
+        if (!pending || pending.kind !== 'runtime' || pending.status !== 'pending') throw new Error('Unknown or consumed approval');
+        // Single use, including rejected/stale/failed actions: consume (or
+        // reject) before any drift check can throw.
+        if (Date.parse(pending.expiresAt) <= Date.now()) {
+          approvalStore.cancel(args.approvalId, 'expired');
+          throw new Error('Approval expired');
+        }
+        if (tool === 'execution.reject') {
+          approvalStore.cancel(args.approvalId, 'rejected');
+          data = { status: 'rejected', approvalId: args.approvalId, action: pending.binding.action };
+        } else {
+          approvalStore.consume(args.approvalId, { kind: 'runtime' });
           // Task-authority binding: an approval proposed before an instruction
           // edit (revision bump) or under a different task can never execute.
-          if (pending.context && (typeof context.taskId !== 'string' || context.taskId !== pending.context.taskId ||
-            !Number.isInteger(context.revision) || context.revision !== pending.context.revision)) {
+          if (pending.taskId !== null && (typeof context.taskId !== 'string' || context.taskId !== pending.taskId ||
+            !Number.isInteger(context.revision) || context.revision !== pending.revision)) {
             throw new Error('Approval invalidated by task edit');
           }
-          const current = prepare(pending.action.tool, pending.args);
-          if (JSON.stringify(current) !== JSON.stringify(pending.action)) throw new Error('Approved action is stale');
+          const current = prepare(pending.binding.action.tool, pending.binding.args);
+          if (JSON.stringify(current) !== JSON.stringify(pending.binding.action)) throw new Error('Approved action is stale');
           data = { ...await execute(current), approvalId: args.approvalId, action: current };
         }
       } else if (tool === 'terminal.discover') {
@@ -232,15 +276,7 @@ function createRuntimeGateway({ root, projectId = 'drop', services = { web: { cw
   // Task-control plane (Stop): drop every pending approval bound to a task.
   // Returns the cancelled ids so the server can record the evidence.
   function cancelTaskApprovals(taskId) {
-    if (typeof taskId !== 'string') return [];
-    const cancelled = [];
-    for (const [id, pending] of [...approvals]) {
-      if (pending.context && pending.context.taskId === taskId) {
-        approvals.delete(id);
-        cancelled.push(id);
-      }
-    }
-    return cancelled;
+    return approvalStore.cancelByTask(taskId);
   }
   /*
     Task-control plane (Stop): terminate a TOM-owned command directly.
@@ -299,7 +335,9 @@ function createRuntimeGateway({ root, projectId = 'drop', services = { web: { cw
   }
 
   async function shutdown() {
-    approvals.clear();
+    // Pending runtime approvals cannot execute after shutdown; cancel
+    // them durably instead of dropping them silently.
+    for (const approval of pendingRuntimeApprovals()) approvalStore.cancel(approval.id);
     await Promise.all([...commands.values()].map(handle => handle.terminate('cancelled')));
     await Promise.all([...processes.values()].map(stop));
   }

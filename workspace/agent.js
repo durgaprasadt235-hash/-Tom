@@ -1,7 +1,14 @@
 const fs = require("fs");
 const path = require("path");
+const projectRegistry = require("./plugins/runtime/project-registry");
 
-const DROP_ROOT = "/Users/tdurg/Projects/Drop";
+function getActiveProject() {
+  return projectRegistry.getActiveProject();
+}
+
+function getProjectRoot() {
+  return getActiveProject().root;
+}
 
 // --------------------------------------------------
 // SECURITY CONFIGURATION
@@ -38,15 +45,15 @@ function validateProjectPath(relativePath) {
     throw new Error("A valid project path is required");
   }
 
-  const resolvedRoot = path.resolve(DROP_ROOT);
-  const resolvedPath = path.resolve(DROP_ROOT, relativePath);
+  const resolvedRoot = path.resolve(getProjectRoot());
+  const resolvedPath = path.resolve(resolvedRoot, relativePath);
 
-  // Never allow Tom to escape the DROP project.
+  // Never allow Tom to escape the authorized project.
   if (
     resolvedPath !== resolvedRoot &&
     !resolvedPath.startsWith(resolvedRoot + path.sep)
   ) {
-    throw new Error("Access outside DROP project is blocked");
+    throw new Error("Access outside authorized project is blocked");
   }
 
   const relativeResolved = path.relative(
@@ -154,7 +161,7 @@ function getProjectTree(dir, currentDepth) {
     }
 
     const fullPath = path.join(dir, entry.name);
-    const relPath = path.relative(DROP_ROOT, fullPath);
+    const relPath = path.relative(getProjectRoot(), fullPath);
 
     // Entry count limit
     if (result.tree.length >= MAX_ENTRIES) {
@@ -190,7 +197,7 @@ function searchProjectFiles(query) {
   if (!terms.length) return { query: String(query || ""), matches: [] };
 
   const matches = [];
-  for (const entry of getProjectTree(DROP_ROOT).tree) {
+  for (const entry of getProjectTree(getProjectRoot()).tree) {
     if (entry.type !== "file") continue;
     const pathText = entry.path.toLowerCase();
     let score = terms.reduce((total, term) => total + (pathText.includes(term) ? 3 : 0), 0);
@@ -210,12 +217,12 @@ function searchProjectFiles(query) {
 }
 
 // --------------------------------------------------
-// LIST DROP PROJECT FILES (top level only)
+// LIST AUTHORIZED PROJECT FILES (top level only)
 // --------------------------------------------------
 
 function listProjectFiles() {
   return fs
-    .readdirSync(DROP_ROOT, {
+    .readdirSync(getProjectRoot(), {
       withFileTypes: true
     })
     .filter(item => {
@@ -261,12 +268,12 @@ function readProjectFile(relativePath) {
   // SECURITY: resolve symlinks and re-check containment so a symlink
   // inside the project cannot be used to read files outside DROP_ROOT.
   const realPath = fs.realpathSync(resolvedFile);
-  const resolvedRoot = path.resolve(DROP_ROOT);
+  const resolvedRoot = path.resolve(getProjectRoot());
   if (
     realPath !== resolvedRoot &&
     !realPath.startsWith(resolvedRoot + path.sep)
   ) {
-    throw new Error("Access outside DROP project is blocked");
+    throw new Error("Access outside authorized project is blocked");
   }
 
   const stats = fs.statSync(resolvedFile);
@@ -441,9 +448,9 @@ function writeProjectFile(relativePath, content) {
     const parentDir = path.dirname(resolvedFile);
     if (fs.existsSync(parentDir)) {
       const realParent = fs.realpathSync(parentDir);
-      const resolvedRoot = path.resolve(DROP_ROOT);
+      const resolvedRoot = path.resolve(getProjectRoot());
       if (realParent !== resolvedRoot && !realParent.startsWith(resolvedRoot + path.sep)) {
-        throw new Error("Access outside DROP project is blocked");
+        throw new Error("Access outside authorized project is blocked");
       }
     }
 
@@ -541,7 +548,12 @@ function decrementActiveRequests() {
 // --------------------------------------------------
 
 module.exports = {
-  DROP_ROOT,
+  getActiveProject,
+  getProjectRoot,
+  get PROJECT_ROOT() { return getProjectRoot(); },
+  get PROJECT_ID() { return getActiveProject().id; },
+  get PROJECT_NAME() { return getActiveProject().name; },
+  get DROP_ROOT() { return getProjectRoot(); },
   listProjectFiles,
   readProjectFile,
   getProjectFileInfo,

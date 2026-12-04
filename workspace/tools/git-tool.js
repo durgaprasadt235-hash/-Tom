@@ -1,39 +1,44 @@
-// Git Tool - Safe, read-only Git operations for the authorized Drop repository.
+// Git Tool - Safe, read-only Git operations for the authorized project repository.
 // Uses execFile with fixed, validated argument arrays; no shell, no client paths.
 //
-// Repository is FIXED to DROP_ROOT exported by agent.js (single source of truth).
+// Repository is the active authorized project root from agent.js.
 // The client cannot provide filesystem or repository paths.
 
 const { execFile } = require("child_process");
 const fs = require("fs");
 const path = require("path");
 
-const { DROP_ROOT } = require("../agent");
+const agent = require("../agent");
 
-// Validate that DROP_ROOT exists and is a git repository.
+function projectRoot() {
+  return agent.getProjectRoot();
+}
+
+// Validate that the active project root exists and is a git repository.
 function validateDropRepository() {
-  if (!fs.existsSync(DROP_ROOT)) {
-    throw new Error("Drop repository not found");
+  const root = projectRoot();
+  if (!fs.existsSync(root)) {
+    throw new Error("Authorized project repository not found");
   }
 
-  if (!fs.existsSync(path.join(DROP_ROOT, ".git"))) {
+  if (!fs.existsSync(path.join(root, ".git"))) {
     throw new Error("Not a git repository");
   }
 
-  return true;
+  return root;
 }
 
 // Execute git with a fixed argument array. No shell is used,
 // so arguments cannot be interpreted as shell commands.
 function executeGitCommand(args) {
-  validateDropRepository();
+  const root = validateDropRepository();
 
   return new Promise((resolve, reject) => {
     execFile(
       "git",
       args,
       {
-        cwd: DROP_ROOT,
+        cwd: root,
         maxBuffer: 1024 * 1024, // 1MB max output
         timeout: 5000 // 5 second timeout
       },
@@ -56,7 +61,7 @@ function executeGitCommand(args) {
 }
 
 // Git tool implementations - all read-only operations.
-// Each takes no arguments; the repository is always DROP_ROOT.
+// Each takes no arguments; the repository is always the active project.
 const gitTool = {
   /**
    * Get repository status (porcelain, unstaged + staged summary).

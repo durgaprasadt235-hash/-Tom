@@ -9,6 +9,7 @@ const MANIFESTS_DIR = path.join(__dirname, '..', 'manifests');
 
 // Category manifest files to load
 const CATEGORY_FILES = [
+  'tom-builtins.js',
   'development.js',
   'source-control.js',
   'project-management.js',
@@ -45,6 +46,7 @@ const CATEGORY_FILES = [
 ];
 
 const CATEGORY_MAP = {
+  'tom-builtins': 'tom-builtins',
   development: 'development',
   'source-control': 'source-control',
   'project-management': 'project-management',

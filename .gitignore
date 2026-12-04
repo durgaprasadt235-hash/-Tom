@@ -34,3 +34,6 @@ models/
 *.log
 # Chat attachment uploads (data-only, never committed)
 workspace/.tom-attachments/
+
+# TOM durable state (Phase A)
+workspace/.tom-data/

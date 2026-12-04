@@ -1,69 +1,75 @@
-// In-memory pending-edit approval store for Tom's controlled write POC.
+// File-edit approvals on the unified approval model (Phase A).
 //
-// A proposed edit is never written to disk. It is only recorded here with a
-// unique, single-use, expiring approval id. Only vscode.file.apply_edit may
-// consume an approval, and only after validating id, path, expiry, and
-// single-use state.
+// A proposed edit is never written to disk. It is recorded as a
+// persisted file_edit approval with a unique, single-use, expiring id,
+// bound to the target path and the source hash at proposal time. Only
+// vscode.file.apply_edit may consume an approval, and only after
+// validating id, path, expiry, and single-use state (see
+// tools/approval-store.js). This module preserves the previous
+// in-memory store's exported API for existing callers and tests.
+const approvalStore = require('./approval-store');
 
-const crypto = require("crypto");
-
-const APPROVAL_TTL_MS = 5 * 60 * 1000; // 5 minutes
-
-const approvals = new Map();
+const APPROVAL_TTL_MS = approvalStore.DEFAULT_TTL_MS;
 
 function createApproval(relativePath, edits, sourceHash, verification = null) {
-  const approvalId = crypto.randomUUID();
-  const now = Date.now();
-  approvals.set(approvalId, {
-    approvalId,
-    path: relativePath,
-    edits,
-    sourceHash,
-    verification,
-    createdAt: now,
-    expiresAt: now + APPROVAL_TTL_MS,
-    used: false
+  const approval = approvalStore.create({
+    kind: 'file_edit',
+    binding: { path: relativePath, edits, sourceHash, verification }
   });
-  return approvalId;
+  return approval.id;
 }
 
 function getApproval(approvalId) {
-  return approvals.get(approvalId) || null;
+  const approval = approvalStore.get(approvalId);
+  if (!approval || approval.kind !== 'file_edit') return null;
+  const view = {
+    approvalId: approval.id,
+    path: approval.binding.path,
+    edits: approval.binding.edits,
+    sourceHash: approval.binding.sourceHash,
+    verification: approval.binding.verification ?? null,
+    createdAt: Date.parse(approval.createdAt),
+    used: approval.status === 'consumed'
+  };
+  // expiresAt writes through to the persisted record, preserving the
+  // previous store's live-object behavior for callers that adjust it.
+  let expiresAtMs = Date.parse(approval.expiresAt);
+  Object.defineProperty(view, 'expiresAt', {
+    enumerable: true,
+    get: () => expiresAtMs,
+    set: (value) => {
+      expiresAtMs = value;
+      require('./persistence').approvals.setExpiry(approval.id, new Date(value).toISOString());
+    }
+  });
+  return view;
 }
 
 // Validates and marks an approval as used. Throws a safe, non-leaky error
 // for every rejection case (unknown/used/expired/mismatched path).
 function consumeApproval(approvalId, relativePath) {
-  if (typeof approvalId !== "string" || !approvalId) {
-    throw new Error("A valid approvalId is required");
-  }
-  const approval = approvals.get(approvalId);
-  if (!approval) {
-    throw new Error("Unknown or invalid approval");
-  }
-  if (approval.used) {
-    throw new Error("Approval has already been used");
-  }
-  if (Date.now() > approval.expiresAt) {
-    approvals.delete(approvalId);
-    throw new Error("Approval has expired");
-  }
-  if (typeof relativePath !== "string" || relativePath !== approval.path) {
-    throw new Error("Approval does not match the requested path");
-  }
-  approval.used = true;
-  return approval;
+  const approval = approvalStore.consume(approvalId, { kind: 'file_edit', path: relativePath });
+  return {
+    approvalId: approval.id,
+    path: approval.binding.path,
+    edits: approval.binding.edits,
+    sourceHash: approval.binding.sourceHash,
+    verification: approval.binding.verification ?? null,
+    createdAt: Date.parse(approval.createdAt),
+    expiresAt: Date.parse(approval.expiresAt),
+    used: true
+  };
 }
 
 function cancelApproval(approvalId) {
-  if (typeof approvalId !== "string") return null;
-  const approval = approvals.get(approvalId) || null;
-  approvals.delete(approvalId);
-  return approval;
+  if (typeof approvalId !== 'string') return null;
+  const before = getApproval(approvalId);
+  approvalStore.cancel(approvalId);
+  return before;
 }
 
 function resetForTests() {
-  approvals.clear();
+  approvalStore.resetForTests();
 }
 
 module.exports = { createApproval, getApproval, consumeApproval, cancelApproval, resetForTests, APPROVAL_TTL_MS };

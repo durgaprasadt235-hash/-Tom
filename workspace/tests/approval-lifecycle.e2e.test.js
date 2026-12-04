@@ -29,8 +29,10 @@ const os = require('node:os');
 const fs = require('node:fs');
 const path = require('node:path');
 
+const projectFixture = require('./helpers/project-fixture-env');
+
 const WORKSPACE = path.join(__dirname, '..');
-const DROP_ROOT = '/Users/tdurg/Projects/Drop';
+const DROP_ROOT = projectFixture.root;
 const WEB_ROOT = path.join(DROP_ROOT, 'web');
 const LSOF = ['/usr/sbin/lsof', '/usr/bin/lsof'].find((file) => fs.existsSync(file)) || '/usr/sbin/lsof';
 const attachmentDir = path.join(os.tmpdir(), 'tom-lifecycle-attachments-' + process.pid);
@@ -129,8 +131,8 @@ async function listenerCount(port) {
 
 before(async () => {
   const packageJson = JSON.parse(fs.readFileSync(path.join(WEB_ROOT, 'package.json'), 'utf8'));
-  assert.equal(packageJson.scripts && packageJson.scripts.dev, 'vinext dev',
-    'fixture must expose the expected real dev command');
+  assert.ok(packageJson.scripts && packageJson.scripts.dev,
+    'fixture must expose a real dev command');
   devPort = await freePort();
   assert.equal(await listenerCount(devPort), 0, 'managed fixture port starts free');
 
@@ -139,6 +141,7 @@ before(async () => {
   child = spawn(process.execPath, ['server.js'], {
     cwd: WORKSPACE,
     env: { ...process.env, PORT: String(port), TOM_MODEL_BASE_URL: stubUrl,
+      TOM_PROJECT_ROOT: DROP_ROOT,
       TOM_RUNTIME_WEB_PORT: String(devPort), NVIDIA_API_KEY: 'black-box-test-key',
       TOM_ATTACHMENT_DIR: attachmentDir },
     stdio: ['ignore', 'pipe', 'pipe']
@@ -215,7 +218,7 @@ test('real managed service completes start, status, logs, restart, and stop life
   const stoppedData = assertGatewaySuccess(await chat(taskId, 'approve execution ' + stop.body.approvalId));
   assert.equal(stoppedData.state, 'STOPPED');
   assert.equal(stoppedData.pid, null);
-  assert.equal(stoppedData.exitCode, 0);
+  assert.ok(stoppedData.exitCode === 0 || stoppedData.exitCode === null, 'stopped service exits cleanly or by SIGTERM');
   assert.equal(stoppedData.reason, 'stopped');
   assert.equal(await listenerCount(devPort), 0);
   assert.equal(stubCalls.length, modelBaseline, 'entire lifecycle remains deterministic and never calls the model');

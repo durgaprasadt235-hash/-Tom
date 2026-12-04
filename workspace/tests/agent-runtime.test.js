@@ -1,5 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+require('./helpers/project-fixture-env');
 
 const { createExecutionPlan, planGitTools, planVerification, planPostEditVerification, planExplicitReplacement, planEditApproval } = require('../tools/chat-tool-planner');
 const { MAX_HISTORY_MESSAGES, sanitizeAndBoundHistory, findPendingApprovalId, executePlan } = require('../tools/agent-runtime');

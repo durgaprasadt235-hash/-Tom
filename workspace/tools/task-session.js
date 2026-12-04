@@ -14,6 +14,7 @@
 //   * editing an instruction while paused/stopped creates a NEW authority
 //     revision, which invalidates approvals bound to the previous revision.
 const crypto = require('node:crypto');
+const persistence = require('./persistence');
 
 const STATES = Object.freeze(['IDLE', 'PLANNING', 'WAITING_FOR_APPROVAL', 'RUNNING', 'PAUSING',
   'PAUSED', 'CANCELLING', 'CANCELLED', 'COMPLETED', 'FAILED']);
@@ -55,9 +56,23 @@ function createTaskStore({ now = () => Date.now(), maxSessions = MAX_SESSIONS } 
     }
   }
 
+  // Durable write-through (Phase A): every mutation persists the session
+  // and its events, so task state survives a server restart. Persistence
+  // failures never break the in-memory lifecycle.
+  function persist(session) {
+    try {
+      persistence.tasks.save(session);
+      persistence.audit.append({ event: 'task.updated', entityType: 'task', entityId: session.taskId,
+        detail: { state: session.state, revision: session.revision } });
+    } catch { /* in-memory state remains authoritative for this process */ }
+  }
+
   function record(session, type, detail) {
-    session.events.push({ at: stamp(), type, state: session.state, ...(detail ? { detail } : {}) });
+    const event = { at: stamp(), type, state: session.state, ...(detail ? { detail } : {}) };
+    session.events.push(event);
     if (session.events.length > MAX_EVENTS) session.events.splice(0, session.events.length - MAX_EVENTS);
+    try { persistence.tasks.recordEvent(session.taskId, event); } catch { /* see persist() */ }
+    persist(session);
   }
 
   // The UI derives button availability from THIS, never from local booleans.
@@ -105,7 +120,15 @@ function createTaskStore({ now = () => Date.now(), maxSessions = MAX_SESSIONS } 
   }
 
   function get(taskId) {
-    return typeof taskId === 'string' ? sessions.get(taskId) || null : null;
+    if (typeof taskId !== 'string') return null;
+    const cached = sessions.get(taskId);
+    if (cached) return cached;
+    // Restart recovery: rehydrate a persisted session on first access.
+    try {
+      const stored = persistence.tasks.get(taskId);
+      if (stored) { sessions.set(taskId, stored); return stored; }
+    } catch { /* fall through to unknown-session behavior */ }
+    return null;
   }
   function require_(taskId) {
     const session = get(taskId);
@@ -127,6 +150,7 @@ function createTaskStore({ now = () => Date.now(), maxSessions = MAX_SESSIONS } 
       if (session.instructions.length > MAX_INSTRUCTIONS) session.instructions.splice(0, session.instructions.length - MAX_INSTRUCTIONS);
     }
     session.updatedAt = stamp();
+    persist(session);
     return session;
   }
 
@@ -217,12 +241,14 @@ function createTaskStore({ now = () => Date.now(), maxSessions = MAX_SESSIONS } 
     const session = get(taskId);
     if (!session || typeof approvalId !== 'string') return null;
     if (!session.cancelledApprovals.includes(approvalId)) session.cancelledApprovals.push(approvalId);
+    persist(session);
     return session;
   }
   function noteOwnedExecution(taskId, executionId) {
     const session = get(taskId);
     if (!session || typeof executionId !== 'string') return null;
     if (!session.ownedExecutions.includes(executionId)) session.ownedExecutions.push(executionId);
+    persist(session);
     return session;
   }
 
@@ -241,7 +267,7 @@ function createTaskStore({ now = () => Date.now(), maxSessions = MAX_SESSIONS } 
     const session = get(taskId);
     return session ? session.revision : null;
   }
-  function resetForTests() { sessions.clear(); }
+  function resetForTests() { sessions.clear(); try { persistence.tasks.clear(); } catch { /* test isolation only */ } }
 
   return { STATES, TRANSITIONS, create, get, view: (id) => view(get(id)), setInstruction, editInstruction,
     beginPlanning, waitForApproval, complete, fail, pause, resume, stop, noteCancelledApproval,

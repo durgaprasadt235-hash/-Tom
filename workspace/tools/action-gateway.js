@@ -4,6 +4,7 @@ const pluginManager = require("../plugins/runtime/plugin-manager");
 const vscodeBridge = require("../plugins/vscode/vscode-bridge");
 const activityTracker = require("../plugins/runtime/activity-tracker");
 const { createRuntimeGateway, TOOLS: RUNTIME_TOOLS } = require("./runtime-controller");
+const projectRegistry = require("../plugins/runtime/project-registry");
 
 // Trusted application configuration (same class as PORT / TOM_ATTACHMENT_DIR):
 // black-box acceptance runs boot the REAL managed service on a free fixture
@@ -19,28 +20,44 @@ function configuredWebPort() {
   return port;
 }
 
-const runtimeGateway = createRuntimeGateway({
-  root: require("../agent").DROP_ROOT,
-  services: { web: { cwd: "web", host: "localhost", port: configuredWebPort(), healthPath: "/" } }
-});
+function activeProject() {
+  return projectRegistry.getActiveProject();
+}
 
-const VSCODE_PROJECT_ID = "drop";
+function activeProjectId() {
+  return activeProject().id;
+}
+
+const runtimeGateways = new Map();
+function getRuntimeGateway() {
+  const project = activeProject();
+  const port = configuredWebPort();
+  const key = `${project.id}:${project.root}:${port}`;
+  if (!runtimeGateways.has(key)) {
+    runtimeGateways.set(key, createRuntimeGateway({
+      root: project.root,
+      projectId: project.id,
+      services: { web: { cwd: "web", host: "localhost", port, healthPath: "/" } }
+    }));
+  }
+  return runtimeGateways.get(key);
+}
 
 const STATIC_TOOLS = {
-  "git.status": { name: "git.status", description: "Get the status of the authorized Drop repository", capability: "repository.status", riskLevel: "read", handler: gitTool.status },
-  "git.branch": { name: "git.branch", description: "List branches in the authorized Drop repository", capability: "repository.branch", riskLevel: "read", handler: gitTool.branch },
-  "git.log": { name: "git.log", description: "Get commit history of the authorized Drop repository", capability: "repository.log", riskLevel: "read", handler: gitTool.log },
-  "git.diff": { name: "git.diff", description: "Show file differences in the authorized Drop repository", capability: "repository.diff", riskLevel: "read", handler: gitTool.diff },
+  "git.status": { name: "git.status", description: "Get the status of the authorized project repository", capability: "repository.status", riskLevel: "read", handler: gitTool.status },
+  "git.branch": { name: "git.branch", description: "List branches in the authorized project repository", capability: "repository.branch", riskLevel: "read", handler: gitTool.branch },
+  "git.log": { name: "git.log", description: "Get commit history of the authorized project repository", capability: "repository.log", riskLevel: "read", handler: gitTool.log },
+  "git.diff": { name: "git.diff", description: "Show file differences in the authorized project repository", capability: "repository.diff", riskLevel: "read", handler: gitTool.diff },
 
 };
 
 const VSCODE_TOOLS = {
-  "vscode.workspace.info": { name: "vscode.workspace.info", description: "Describe the authorized VS Code workspace", capability: "vscode.workspace.info", riskLevel: "read", handler: () => vscodeBridge.workspaceInfo(VSCODE_PROJECT_ID) },
-  "vscode.workspace.tree": { name: "vscode.workspace.tree", description: "List the safe authorized project tree", capability: "vscode.workspace.tree", riskLevel: "read", handler: () => vscodeBridge.workspaceTree(VSCODE_PROJECT_ID) },
-  "vscode.workspace.search": { name: "vscode.workspace.search", description: "Search authorized project files for implementation terms", capability: "vscode.workspace.search", riskLevel: "read", requiresArgs: true, handler: (args) => vscodeBridge.searchWorkspace(VSCODE_PROJECT_ID, args && args.query) },
-  "vscode.file.active": { name: "vscode.file.active", description: "Get the active authorized VS Code file if available", capability: "vscode.file.active", riskLevel: "read", handler: () => vscodeBridge.activeFile(VSCODE_PROJECT_ID) },
-  "vscode.diagnostics": { name: "vscode.diagnostics", description: "Get diagnostics reported by the local VS Code bridge", capability: "vscode.diagnostics", riskLevel: "read", handler: () => vscodeBridge.diagnostics(VSCODE_PROJECT_ID) },
-  "vscode.file.changes": { name: "vscode.file.changes", description: "Get recent authorized file-save events reported by the local VS Code bridge", capability: "vscode.file.changes", riskLevel: "read", handler: () => vscodeBridge.fileChanges(VSCODE_PROJECT_ID) },
+  "vscode.workspace.info": { name: "vscode.workspace.info", description: "Describe the authorized VS Code workspace", capability: "vscode.workspace.info", riskLevel: "read", handler: () => vscodeBridge.workspaceInfo(activeProjectId()) },
+  "vscode.workspace.tree": { name: "vscode.workspace.tree", description: "List the safe authorized project tree", capability: "vscode.workspace.tree", riskLevel: "read", handler: () => vscodeBridge.workspaceTree(activeProjectId()) },
+  "vscode.workspace.search": { name: "vscode.workspace.search", description: "Search authorized project files for implementation terms", capability: "vscode.workspace.search", riskLevel: "read", requiresArgs: true, handler: (args) => vscodeBridge.searchWorkspace(activeProjectId(), args && args.query) },
+  "vscode.file.active": { name: "vscode.file.active", description: "Get the active authorized VS Code file if available", capability: "vscode.file.active", riskLevel: "read", handler: () => vscodeBridge.activeFile(activeProjectId()) },
+  "vscode.diagnostics": { name: "vscode.diagnostics", description: "Get diagnostics reported by the local VS Code bridge", capability: "vscode.diagnostics", riskLevel: "read", handler: () => vscodeBridge.diagnostics(activeProjectId()) },
+  "vscode.file.changes": { name: "vscode.file.changes", description: "Get recent authorized file-save events reported by the local VS Code bridge", capability: "vscode.file.changes", riskLevel: "read", handler: () => vscodeBridge.fileChanges(activeProjectId()) },
   "vscode.file.read": {
     name: "vscode.file.read",
     description: "Read an authorized project source file (read-only, 1 MB limit)",
@@ -51,7 +68,7 @@ const VSCODE_TOOLS = {
       if (!args || typeof args.path !== "string") {
         throw new Error("A 'path' argument (string) is required");
       }
-      return vscodeBridge.readFile(VSCODE_PROJECT_ID, args.path);
+      return vscodeBridge.readFile(activeProjectId(), args.path);
     }
   },
   "vscode.file.propose_edit": {
@@ -67,7 +84,7 @@ const VSCODE_TOOLS = {
       if (!Array.isArray(args.edits)) {
         throw new Error("An 'edits' argument (array) is required");
       }
-      return vscodeBridge.proposeEdit(VSCODE_PROJECT_ID, args.path, args.edits, args.verification || null);
+      return vscodeBridge.proposeEdit(activeProjectId(), args.path, args.edits, args.verification || null);
     }
   },
   "vscode.file.apply_edit": {
@@ -86,14 +103,14 @@ const VSCODE_TOOLS = {
       if (typeof args.path !== "string") {
         throw new Error("A 'path' argument (string) is required");
       }
-      return vscodeBridge.applyEdit(VSCODE_PROJECT_ID, args.approvalId, args.path);
+      return vscodeBridge.applyEdit(activeProjectId(), args.approvalId, args.path);
     }
   }
 };
 
 function vscodeExecutable() {
-  const state = pluginManager.getPluginStatus(VSCODE_PROJECT_ID, "vscode");
-  return state.installed && state.enabled && vscodeBridge.getConnection(VSCODE_PROJECT_ID).connected;
+  const state = pluginManager.getPluginStatus(activeProjectId(), "vscode");
+  return state.installed && state.enabled && vscodeBridge.getConnection(activeProjectId()).connected;
 }
 
 function currentRegistry() {
@@ -101,13 +118,13 @@ function currentRegistry() {
 }
 
 function getRegisteredTools(capabilityFilter = null) {
-  return [...Object.values(currentRegistry()), ...runtimeGateway.getRegisteredTools()]
+  return [...Object.values(currentRegistry()), ...getRuntimeGateway().getRegisteredTools()]
     .filter((tool) => !capabilityFilter || tool.capability === capabilityFilter)
     .map(({ name, description, capability, riskLevel }) => ({ name, description, capability, riskLevel }));
 }
 
 async function executeTool(toolName, args, context = {}) {
-  if (RUNTIME_TOOLS.includes(toolName)) return runtimeGateway.executeTool(toolName, args, context);
+  if (RUNTIME_TOOLS.includes(toolName)) return getRuntimeGateway().executeTool(toolName, args, context);
   if (typeof toolName !== "string" || !Object.hasOwn(currentRegistry(), toolName)) {
     return { success: false, tool: toolName, error: "Tool not found or unavailable" };
   }
@@ -124,7 +141,7 @@ async function executeTool(toolName, args, context = {}) {
   const safeArgs = tool.requiresArgs && args && typeof args === "object" ? args : undefined;
   const isVSCodeTool = toolName.startsWith("vscode.");
   const operationId = isVSCodeTool
-    ? activityTracker.start({ projectId: VSCODE_PROJECT_ID, pluginId: "vscode", capability: tool.capability })
+    ? activityTracker.start({ projectId: activeProjectId(), pluginId: "vscode", capability: tool.capability })
     : null;
   try {
     const result = { success: true, tool: toolName, data: await tool.handler(safeArgs) };
@@ -139,20 +156,20 @@ async function executeTool(toolName, args, context = {}) {
 // Task-control plane passthroughs: Stop cancels task-bound approvals and
 // terminates TOM-owned commands without creating a new approval.
 function cancelTaskApprovals(taskId) {
-  return runtimeGateway.cancelTaskApprovals(taskId);
+  return [...new Set([...runtimeGateways.values(), getRuntimeGateway()])].flatMap((gateway) => gateway.cancelTaskApprovals(taskId));
 }
 
 function cancelOwnedExecution(executionId) {
-  return runtimeGateway.cancelOwnedExecution(executionId);
+  return getRuntimeGateway().cancelOwnedExecution(executionId);
 }
 
 function openApp() {
-  return runtimeGateway.getBrowserTarget();
+  return getRuntimeGateway().getBrowserTarget();
 }
 
 function getBrowserTarget() {
-  return runtimeGateway.getBrowserTarget();
+  return getRuntimeGateway().getBrowserTarget();
 }
 
-module.exports = { getRegisteredTools, executeTool, cancelTaskApprovals, cancelOwnedExecution, openApp, getBrowserTarget, activityTracker, shutdown: runtimeGateway.shutdown };
+module.exports = { getRegisteredTools, executeTool, cancelTaskApprovals, cancelOwnedExecution, openApp, getBrowserTarget, activityTracker, shutdown: async () => { await Promise.all([...runtimeGateways.values()].map((gateway) => gateway.shutdown())); } };
 

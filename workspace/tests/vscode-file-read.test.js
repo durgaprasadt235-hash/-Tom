@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 
+require('./helpers/project-fixture-env');
 const agent = require('../agent');
 const vscodeBridge = require('../plugins/vscode/vscode-bridge');
 const actionGateway = require('../tools/action-gateway');

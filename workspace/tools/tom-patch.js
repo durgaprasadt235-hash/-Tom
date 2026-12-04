@@ -7,9 +7,12 @@
 
 const agent = require("../agent");
 const patchValidator = require("./patch-validator");
+const projectRegistry = require("../plugins/runtime/project-registry");
 
 const REQUIRED_VERSION = "tom-patch-v1";
-const REQUIRED_PROJECT = "Drop";
+function requiredProject() {
+  return projectRegistry.getActiveProject().name;
+}
 const MAX_EDITS = 20;
 const ALLOWED_EDIT_KEYS = ["path", "oldText", "newText"];
 
@@ -28,8 +31,8 @@ function parsePatch(rawText) {
   if (parsed.version !== REQUIRED_VERSION) {
     throw new Error(`Patch version must be exactly "${REQUIRED_VERSION}"`);
   }
-  if (parsed.project !== REQUIRED_PROJECT) {
-    throw new Error(`Patch project must be exactly "${REQUIRED_PROJECT}"`);
+  if (parsed.project !== requiredProject()) {
+    throw new Error(`Patch project must be exactly "${requiredProject()}"`);
   }
   if (!Array.isArray(parsed.edits) || parsed.edits.length === 0) {
     throw new Error("Patch edits must be a non-empty array");
@@ -81,7 +84,7 @@ function validatePatch(rawText) {
 
   return {
     version: REQUIRED_VERSION,
-    project: REQUIRED_PROJECT,
+    project: requiredProject(),
     files
   };
 }

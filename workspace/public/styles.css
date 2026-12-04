@@ -1576,6 +1576,56 @@ body.tom-collapsed .tom-panel {
   color: var(--text);
 }
 
+.project-connect-bar {
+  display: flex;
+  align-items: end;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 14px;
+  background: #fbfbfb;
+  border-bottom: 1px solid var(--border);
+}
+
+.project-connect-bar label {
+  display: grid;
+  gap: 3px;
+  min-width: 170px;
+  flex: 1 1 190px;
+}
+
+.project-connect-bar label span {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.project-connect-bar input {
+  min-height: 30px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 5px 8px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--text);
+  background: white;
+}
+
+.project-connect-bar .tom-text-button {
+  background: #1c1f22;
+  border: 0;
+  color: white;
+  border-radius: 6px;
+  padding: 7px 10px;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+#projectConnectStatus {
+  font-size: 11px;
+  color: var(--muted);
+  min-height: 16px;
+}
+
 /* =========================================================
    TOM BODY
    Critical flex chain for independent scrolling

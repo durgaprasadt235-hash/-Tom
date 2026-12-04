@@ -214,10 +214,18 @@ Enforced controls include: relative working directories only, rejection of
 traversal segments, rejection of arbitrary absolute paths, real-path
 validation, symlink containment, and protected file/path rules (including
 `.git`, `.env*`, `node_modules`, and sensitive extensions). See
-`workspace/agent.js` (`DROP_ROOT`, `BLOCKED_NAMES`, `BLOCKED_EXTENSIONS`).
+`workspace/agent.js` (`PROJECT_ROOT`/`DROP_ROOT`, `BLOCKED_NAMES`,
+`BLOCKED_EXTENSIONS`) and `workspace/tools/project-config.js`.
 
-The current implementation remains bound to a single authorized project and
-has not yet been generalized into a true multi-project platform.
+The authorized project root is governed configuration: `TOM_PROJECT_ROOT`
+(or `TOM_PROJECTS_JSON` for registered projects), defaulting to
+`~/Projects/Drop`. Users can also connect an existing project folder from
+their file storage (`POST /projects/connect`) or create a new project folder
+from TOM itself (`POST /projects/create` with a parent folder and folder
+name); TOM validates the target, registers the project durably, activates
+it, and audits the registration. The current implementation still operates
+on one active authorized project at a time and has not yet been generalized
+into a true multi-project platform.
 
 ### Approval-Controlled Execution
 
@@ -373,6 +381,14 @@ executable handlers; capabilities marked `executable: false`) contains
 future-facing metadata for several of these categories. Catalog presence does
 not imply executable integration.
 
+MCP access, tunnels, RAG, and agent execution are TOM built-in capability
+modules (`tom-builtins`): users describe project requirements, TOM designs
+the project-specific MCPs, tunnels, RAG, agents, and related capabilities,
+users verify/test the design, then configure/connect it through TOM
+governance. Users do not build new MCP servers or new agents per project.
+Their capabilities remain non-executable until the corresponding TOM
+connector is configured.
+
 ## Target Connector Contract
 
 Before expanding integrations, connectors should converge on a common
@@ -391,14 +407,26 @@ This should become the shared foundation for local tools, external
 connectors, agents, and work-management integrations.
 ## Current Limitations
 
-- Single-project assumption: the runtime remains tied to one authorized
-  project. A generalized project/workspace abstraction is still required.
-- Ephemeral state: task state, evidence, approvals, activity, and runtime
-  state are largely memory-resident. Durable persistence is required.
-- Evidence fragmentation: evidence exists across multiple runtime and tool
-  structures; no canonical persistent evidence contract yet.
-- Approval fragmentation: runtime and file-edit approval mechanisms are
-  separate implementations that should converge toward a unified model.
+- Single-active-project assumption: TOM can register/connect/create project
+  folders and switch the active authorized project, but runtime services
+  still operate on one active project at a time. A generalized
+  multi-project workspace abstraction is still required.
+- Ephemeral state: largely resolved in Phase A. Tasks, task events,
+  approvals, executions, evidence, verification outcomes, and an
+  append-only audit log persist in SQLite (`tools/persistence.js`,
+  Node >= 23.4 built-in driver) and survive server restarts, verified
+  by `tests/persistence-phasea.test.js` and a live restart check.
+  Live process/command registries remain in-memory by nature.
+- Evidence fragmentation: resolved for recorded executions in Phase A.
+  `tools/contracts.js` defines the canonical Evidence contract; applied
+  edits and runtime/terminal executions persist evidence records with
+  inputs hash, tool output, exit code, and verification outcome.
+  Activity/topology views still derive some display state in memory.
+- Approval fragmentation: resolved in Phase A. One persisted approval
+  model (`tools/approval-store.js`) serves file-edit and runtime
+  approvals, preserving UUID, expiry, single-use consumption,
+  source-hash stale detection for edits, and action-binding/drift
+  rejection for runtime approvals.
 - Provider abstraction: current reasoning remains coupled to the committed
   provider implementation. A provider-independent model gateway remains future
   work; only committed, authoritative code counts as implemented capability.

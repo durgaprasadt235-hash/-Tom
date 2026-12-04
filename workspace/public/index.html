@@ -191,7 +191,7 @@
           <section class="home-panel quick-actions-panel">
             <div class="home-panel-header"><div><span class="panel-kicker">Shortcuts</span><h2>Quick Actions</h2></div></div>
             <div class="home-action-grid">
-              <button type="button" disabled><span>＋</span><strong>New Project</strong><small>Not available</small></button>
+              <button type="button" data-home-page="command"><span>＋</span><strong>New Project</strong><small>Connect or create</small></button>
               <button type="button" data-home-page="workspace"><span>▣</span><strong>Open Workspace</strong><small>Project files</small></button>
               <button type="button" data-home-page="command"><span>✦</span><strong>Ask Tom</strong><small>Open Command</small></button>
               <button type="button" disabled><span>↑</span><strong>Deploy</strong><small>Not available</small></button>
@@ -246,6 +246,24 @@
           <button class="tom-text-button" id="tomNewChat" type="button">New chat</button>
           <button class="tom-icon-button" id="tomHistoryToggle" type="button" aria-label="Toggle conversation history" aria-expanded="false" title="Conversation history">◷</button>
         </div>
+
+        <section class="project-connect-bar" aria-label="Project connection">
+          <label>
+            <span>Existing project folder</span>
+            <input id="projectConnectPath" type="text" placeholder="/path/to/project" autocomplete="off" />
+          </label>
+          <button id="projectConnectButton" class="tom-text-button" type="button">Connect</button>
+          <label>
+            <span>Parent folder</span>
+            <input id="projectCreateParent" type="text" placeholder="/path/to/parent" autocomplete="off" />
+          </label>
+          <label>
+            <span>New folder</span>
+            <input id="projectCreateFolder" type="text" placeholder="new-project" autocomplete="off" />
+          </label>
+          <button id="projectCreateButton" class="tom-text-button" type="button">Create</button>
+          <span id="projectConnectStatus" role="status"></span>
+        </section>
 
         <section class="tom-history" id="tomHistory" aria-label="Conversation history" aria-hidden="true">
           <div class="tom-history-header">

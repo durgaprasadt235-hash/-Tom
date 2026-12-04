@@ -1,5 +1,15 @@
 require("dotenv").config();
 
+// Durable control-plane state (Phase A): default to a local SQLite file
+// so tasks, approvals, executions, evidence, and audit survive restarts.
+// Tests leave TOM_DB_PATH unset and get isolated in-memory stores.
+if (!process.env.TOM_DB_PATH) {
+  // Per-port file: black-box test harnesses boot servers on clean ports
+  // in parallel and must not share one database file.
+  const dbPort = Number(process.env.PORT) > 0 ? Number(process.env.PORT) : 3001;
+  process.env.TOM_DB_PATH = require("path").join(__dirname, ".tom-data", `tom-${dbPort}.db`);
+}
+
 const express = require("express");
 const path = require("path");
 
@@ -22,6 +32,9 @@ const { buildProjectContext } = require("./tools/context-builder");
 
 const {
   DROP_ROOT,
+  PROJECT_ID,
+  PROJECT_NAME,
+  getProjectRoot,
   listProjectFiles,
   readProjectFile,
   getProjectFileInfo
@@ -57,6 +70,15 @@ const PORT = Number.isInteger(Number(process.env.PORT)) && Number(process.env.PO
 // Server-authoritative task lifecycle (Chat Control Panel). The UI renders
 // only what task.controls says after each response — never local booleans.
 const taskStore = createTaskStore();
+
+// Register the authorized project as a durable record (Phase A). The
+// active project now comes from governed registration/configuration
+// (project-config), not a hardcoded machine path or project literal.
+try {
+  const persistence = require("./tools/persistence");
+  const contracts = require("./tools/contracts");
+  persistence.projects.upsert(contracts.makeProject({ id: PROJECT_ID, name: PROJECT_NAME, rootPath: DROP_ROOT }));
+} catch { /* persistence is additive; boundary enforcement is unaffected */ }
 // In-flight model call per task, so Pause/Stop can abort it at the boundary.
 const modelAbortByTask = new Map();
 // Approval-continuation messages are control traffic, not instruction edits:
@@ -1359,7 +1381,7 @@ app.get("/project", (req, res) => {
     return res.json({
       project: "Project Workspace",
 
-      root: DROP_ROOT,
+      root: getProjectRoot(),
 
       files: listProjectFiles()
     });
@@ -1513,7 +1535,7 @@ app.post(
 
       const analysisPrompt = `
 Project root:
-${DROP_ROOT}
+${getProjectRoot()}
 
 File being inspected:
 ${filePath}
@@ -1674,7 +1696,7 @@ app.post("/tools/execute", async (req, res) => {
 // ---------------------------------------
 
 app.get("/health", (req, res) => {
-  const health = buildWorkspaceHealth('drop', {
+  const health = buildWorkspaceHealth(projectRegistry.getActiveProject().id, {
     projectRegistry,
     pluginManager,
     vscodeBridge,
@@ -1706,6 +1728,7 @@ app.get('/projects/:projectId/health', requireKnownProject, (req, res) => {
 const pluginRegistry = require('./plugins/registry/plugin-registry');
 const pluginManager = require('./plugins/runtime/plugin-manager');
 const projectRegistry = require('./plugins/runtime/project-registry');
+const projectRegistration = require('./tools/project-registration');
 const vscodeBridge = require('./plugins/vscode/vscode-bridge');
 const { buildWorkspaceHealth } = require('./plugins/runtime/workspace-health');
 
@@ -1729,6 +1752,43 @@ function requireKnownProject(req, res, next) {
   }
   next();
 }
+
+function projectErrorStatus(error) {
+  if (error.message === 'project_not_found') return 404;
+  if (error.message === 'Project folder already exists') return 409;
+  return 400;
+}
+
+app.get('/projects', (req, res) => {
+  res.set('Cache-Control', 'no-store').json(projectRegistration.listProjects());
+});
+
+app.post('/projects/connect', (req, res) => {
+  try {
+    const project = projectRegistration.connectExistingProject(req.body || {});
+    res.set('Cache-Control', 'no-store').json({ project: { id: project.id, name: project.name, rootPath: project.root, active: true }, ...projectRegistration.listProjects() });
+  } catch (error) {
+    res.status(projectErrorStatus(error)).json({ error: error.message });
+  }
+});
+
+app.post('/projects/create', (req, res) => {
+  try {
+    const project = projectRegistration.createProjectFolder(req.body || {});
+    res.set('Cache-Control', 'no-store').json({ project: { id: project.id, name: project.name, rootPath: project.root, active: true }, ...projectRegistration.listProjects() });
+  } catch (error) {
+    res.status(projectErrorStatus(error)).json({ error: error.message });
+  }
+});
+
+app.post('/projects/:projectId/activate', requireKnownProject, (req, res) => {
+  try {
+    const project = projectRegistration.activateProject(req.params.projectId);
+    res.set('Cache-Control', 'no-store').json({ project: { id: project.id, name: project.name, rootPath: project.root, active: true }, ...projectRegistration.listProjects() });
+  } catch (error) {
+    res.status(projectErrorStatus(error)).json({ error: error.message });
+  }
+});
 
 function requireKnownPlugin(req, res, next) {
   if (!pluginRegistry.validatePluginId(req.params.pluginId)) {
@@ -2076,7 +2136,7 @@ function startServer(port = PORT, host = "0.0.0.0") {
     );
 
     console.log(
-      `Authorized project: ${DROP_ROOT}`
+      `Authorized project: ${getProjectRoot()}`
     );
 
     console.log(

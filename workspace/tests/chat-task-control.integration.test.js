@@ -4,6 +4,7 @@
 // Gateway proposals, deterministic branches, zero model calls, zero spawns.
 const { test, before, after, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
+require('./helpers/project-fixture-env');
 
 const nvidiaRouter = require('../nvidia-router');
 const actionGateway = require('../tools/action-gateway');

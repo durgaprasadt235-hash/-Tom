@@ -24,6 +24,7 @@ const net = require('node:net');
 const os = require('node:os');
 const fs = require('node:fs');
 const path = require('node:path');
+const projectFixture = require('./helpers/project-fixture-env');
 
 const WORKSPACE = path.join(__dirname, '..');
 const attachmentDir = path.join(os.tmpdir(), 'tom-acceptance-attachments-' + process.pid);
@@ -102,7 +103,8 @@ before(async () => {
       PORT: String(port),
       TOM_MODEL_BASE_URL: stubUrl,
       NVIDIA_API_KEY: 'acceptance-test-key',
-      TOM_ATTACHMENT_DIR: attachmentDir
+      TOM_ATTACHMENT_DIR: attachmentDir,
+      TOM_PROJECT_ROOT: projectFixture.root
     },
     stdio: ['ignore', 'pipe', 'pipe']
   });

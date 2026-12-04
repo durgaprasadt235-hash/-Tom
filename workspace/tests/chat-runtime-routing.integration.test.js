@@ -13,6 +13,7 @@
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const net = require('node:net');
+require('./helpers/project-fixture-env');
 
 const MODEL_REPLY = 'MODEL-PATH-REACHED';
 let modelCalls = 0;
